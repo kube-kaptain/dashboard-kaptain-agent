@@ -1,0 +1,55 @@
+# What the agent may read, and nothing more: only its own namespace, only to
+# look, and of ConfigMaps only the two it is for, by name.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ${ProjectName}
+  namespace: ${Environment}
+  labels:
+    app: ${ProjectName}
+    app.kubernetes.io/name: ${ProjectName}
+    app.kubernetes.io/version: "${Version}"
+    app.kubernetes.io/managed-by: Kaptain
+    kaptain.org/environment: ${Environment}
+    kaptain.org/project-name: ${ProjectName}
+    kaptain.org/version: "${Version}"
+    kaptain.org/owner: kube-kaptain
+  annotations:
+    kaptain.org/source-repository: kube-kaptain/dashboard-kaptain-agent
+    kaptain.org/generated-by: Hand-authored
+rules:
+  # What runs
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
+    verbs: ["list"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+  # Which workloads have a Service to try
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["list"]
+  # How big each pod's volumes are
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["list"]
+  # Whether a policy stands between the agent and a workload, checked once
+  # when it starts
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["list"]
+  # Current CPU and memory use
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods"]
+    verbs: ["list"]
+  # What the environment declares, and what its last deploy did. The
+  # declaration is an index and a number of parts that is not known ahead,
+  # so the ConfigMaps cannot be named here one by one. Any ConfigMap in the
+  # namespace can be read: config is not secret, and Secrets are not in this
+  # Role at all.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list"]

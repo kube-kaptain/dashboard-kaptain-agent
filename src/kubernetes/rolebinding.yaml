@@ -1,0 +1,25 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ${ProjectName}
+  namespace: ${Environment}
+  labels:
+    app: ${ProjectName}
+    app.kubernetes.io/name: ${ProjectName}
+    app.kubernetes.io/version: "${Version}"
+    app.kubernetes.io/managed-by: Kaptain
+    kaptain.org/environment: ${Environment}
+    kaptain.org/project-name: ${ProjectName}
+    kaptain.org/version: "${Version}"
+    kaptain.org/owner: kube-kaptain
+  annotations:
+    kaptain.org/source-repository: kube-kaptain/dashboard-kaptain-agent
+    kaptain.org/generated-by: Hand-authored
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ${ProjectName}
+subjects:
+  - kind: ServiceAccount
+    name: ${ProjectName}
+    namespace: ${Environment}

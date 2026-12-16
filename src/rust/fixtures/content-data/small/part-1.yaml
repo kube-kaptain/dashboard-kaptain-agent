@@ -1,0 +1,35 @@
+# The one part of the small environment.
+apiVersion: kaptain.org/environment-content-data-part/1.1
+part: 1
+children:
+  - name: shop-product
+    kind: product
+    version: 1.4.3
+    children:
+      - name: shop-report
+        kind: app
+        version: 1.0.7
+        resources:
+          - kind: CronJob
+            apiGroup: batch
+            name: shop-report
+            sourcePath: shop-product/shop-report/cronjob.yaml
+            schedule: "0 6 * * *"
+      - name: shop-web
+        kind: app
+        version: 2.3.1
+        resources:
+          - kind: Deployment
+            apiGroup: apps
+            name: shop-web
+            sourcePath: shop-product/shop-web/deployment.yaml
+            replicas: 2
+      - name: shop-worker
+        kind: app
+        version: 1.9.0
+        resources:
+          - kind: Deployment
+            apiGroup: apps
+            name: shop-worker
+            sourcePath: shop-product/shop-worker/deployment.yaml
+            replicas: 1

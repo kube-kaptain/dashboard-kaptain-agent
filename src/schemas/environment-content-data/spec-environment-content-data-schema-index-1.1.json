@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kaptain.org/schemas/environment-content-data/index/1.1",
+  "title": "Kaptain Environment Content Data Index v1.1",
+  "description": "Schema for the index of a Kaptain environment content data record: the document under the key content-data.yaml of the ConfigMap kaptain-environment-content-data in a run's namespace.\n",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "kind",
+    "name",
+    "version",
+    "parts"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "kaptain.org/environment-content-data-index/1.1",
+      "description": "Says that this is an index, and the version of this schema it was written to. A part declares kaptain.org/environment-content-data-part at the same version. A reader that does not know the version it finds should stop, not guess.\n"
+    },
+    "kind": {
+      "enum": [
+        "environment",
+        "run-platform"
+      ],
+      "description": "The kind of run this is the record of."
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+      "description": "The run's name. Its one namespace always has the same name: every namespaced resource listed in the parts is in it, whether its manifest says so or leaves it out.\n"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The run's own version. It is here and nowhere in the parts: a part holds nothing that changes from one release to the next unless what it describes changed.\n"
+    },
+    "parts": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^kaptain-environment-content-data-[1-9][0-9]*-[a-z2-7]+$"
+      },
+      "description": "Every part ConfigMap, by its full name, in order. A part's name is its number, then a checksum of the part, so one name is only ever one content and a name already read never needs reading again. This list is the only record of the parts, and the only way to reach them: never by label and never by name pattern, since parts of earlier releases may remain.\n"
+    }
+  }
+}

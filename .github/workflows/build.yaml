@@ -1,0 +1,16 @@
+name: Kubernetes App - Docker Dockerfile
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    uses: kube-kaptain/buildon-github-actions/.github/workflows/kubernetes-app-docker-dockerfile.yaml@1.3.2
+    permissions:
+      contents: write
+      packages: write
+      checks: write
+      id-token: write

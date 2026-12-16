@@ -1,0 +1,42 @@
+apiVersion: kaptain.org/1.39
+kind: kubernetes-app-docker-dockerfile
+metadata:
+  description: "Dashboard agent that is deployed once per env to scan and send data to the API for later display."
+
+spec:
+  layers:
+    - layerset-rust-musl-cross-build:[1.1]
+  global:
+    release:
+      versioning:
+        maxParts: '2'
+  main:
+    generators:
+      workload:
+        type: deployment
+        # One agent to an environment. Two would report the same thing twice.
+        replicas: 1
+        container:
+          # The probes only. The agent takes no other connection.
+          port: 8080
+          resources:
+            memory: 96Mi
+            cpuRequest: 25m
+        security:
+          # It reads its own namespace through the Kubernetes api.
+          automountServiceAccountToken: true
+      serviceAccount:
+        enabled: true
+      service:
+        # Nothing connects to the agent but the kubelet's probes.
+        enabled: false
+    hooks:
+      # Before anything is tagged: the schemas the agent is written to are
+      # the released ones, and what its tests read is what they accept.
+      preTaggingTests: .github/bin/schemas-and-fixtures.bash
+
+user-data:
+  rust-musl-cross-build:
+    # The builder that already holds the agent's dependencies, so the build
+    # needs no network.
+    builderImage: ghcr.io/kube-kaptain/dashboard/dashboard-kaptain-rust-musl-cross-with-deps:1.1@sha256:19fb53e14cca1e7775a8018d2afef3bb3b64501d4ed3dff69c3572c6aac239db
