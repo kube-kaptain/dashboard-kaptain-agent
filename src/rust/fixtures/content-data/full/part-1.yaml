@@ -1,0 +1,80 @@
+# The first part: every kind of unit but a product.
+apiVersion: kaptain.org/environment-content-data-part/1.1
+part: 1
+children:
+  # A dir of manifests that nothing describes, with something in it that runs
+  - name: hand-written
+    kind: set
+    resources:
+      - kind: ConfigMap
+        name: legacy-importer
+        sourcePath: hand-written/configmap.yaml
+      - kind: Deployment
+        apiGroup: apps
+        name: legacy-importer
+        sourcePath: hand-written/deployment.yaml
+        replicas: 1
+        containers:
+          - name: importer
+            image: ghcr.io/example/legacy-importer:0.9.2
+  # Loose manifests at the top, none of which runs anything
+  - name: kaptain-environment-content-data.yaml
+    kind: standalone
+    resources:
+      - kind: ConfigMap
+        name: kaptain-environment-content-data
+        sourcePath: kaptain-environment-content-data.yaml
+  - name: configmap-opening-hours.yaml
+    kind: standalone
+    resources:
+      - kind: ConfigMap
+        name: opening-hours
+        sourcePath: configmap-opening-hours.yaml
+  # A bundle with nothing in it that runs
+  - name: kaptain-image-pull-secrets
+    kind: bundle
+    resources:
+      - kind: Secret
+        name: ghcr-io
+        sourcePath: kaptain-image-pull-secrets/secret-ghcr-io.template.yaml
+  - name: mailer
+    kind: app
+    version: 3.1.0
+    resources:
+      - kind: ClusterRoleBinding
+        apiGroup: rbac.authorization.k8s.io
+        name: mailer-reader
+        clusterScoped: true
+        sourcePath: mailer/clusterrolebinding.yaml
+      - kind: CronJob
+        apiGroup: batch
+        name: mailer-digest
+        sourcePath: mailer/cronjob-digest.yaml
+        schedule: "0 6 * * *"
+        suspend: false
+        ttlSecondsAfterFinished: 3600
+        containers:
+          - name: digest
+            image: ghcr.io/example/mailer:3.1.0
+      # Makes the cluster create a Deployment, which is then declared too
+      - kind: EnvoyProxy
+        apiGroup: gateway.envoyproxy.io
+        name: mailer-proxy
+        sourcePath: mailer/envoyproxy.yaml
+        minReplicas: 2
+        maxReplicas: 6
+        containers:
+          - name: envoy
+            image: ghcr.io/example/envoy:1.36.2
+        creates:
+          - kind: Deployment
+            apiGroup: apps
+            name: mailer-proxy
+          - kind: HorizontalPodAutoscaler
+            apiGroup: autoscaling
+            name: mailer-proxy
+      # Somebody else's kind that shares a name with one that runs
+      - kind: Deployment
+        apiGroup: example.org
+        name: not-a-workload
+        sourcePath: mailer/their-deployment.yaml

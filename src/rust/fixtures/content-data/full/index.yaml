@@ -1,0 +1,8 @@
+# The index of an environment whose record is in two parts.
+apiVersion: kaptain.org/environment-content-data-index/1.1
+kind: environment
+name: run-shop-test
+version: 1.8.0
+parts:
+  - kaptain-environment-content-data-1-x2y5z
+  - kaptain-environment-content-data-2-k7m3q

@@ -1,0 +1,71 @@
+# The second part: a product, and a loose manifest that runs something.
+apiVersion: kaptain.org/environment-content-data-part/1.1
+part: 2
+children:
+  - name: shop-product
+    kind: product
+    version: 1.4.3
+    # The product's own: what belongs to none of its units
+    resources:
+      - kind: ConfigMap
+        name: shop-settings
+        sourcePath: shop-product/configmap-settings.yaml
+      - kind: Job
+        apiGroup: batch
+        name: shop-seed
+        sourcePath: shop-product/seed/job.yaml
+    children:
+      - name: shop-report
+        kind: app
+        version: 1.0.7
+        resources:
+          - kind: CronJob
+            apiGroup: batch
+            name: shop-report
+            sourcePath: shop-product/shop-report/cronjob.yaml
+            schedule: "30 2 * * *"
+      - name: shop-web
+        kind: app
+        version: 2.3.1
+        resources:
+          - kind: Deployment
+            apiGroup: apps
+            name: shop-web
+            sourcePath: shop-product/shop-web/deployment.yaml
+            replicas: 3
+            initContainers:
+              - name: migrate
+                image: ghcr.io/example/shop-migrate:2.3.1
+            containers:
+              - name: web
+                image: ghcr.io/example/shop-web:2.3.1
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  memory: 256Mi
+          - kind: HorizontalPodAutoscaler
+            apiGroup: autoscaling
+            name: shop-web
+            sourcePath: shop-product/shop-web/scaling/horizontalpodautoscaler.yaml
+            minReplicas: 2
+            maxReplicas: 10
+            scaleTarget:
+              kind: Deployment
+              apiGroup: apps
+              name: shop-web
+      - name: shop-worker
+        kind: bundle
+        version: 1.9.0
+        resources:
+          - kind: StatefulSet
+            apiGroup: apps
+            name: shop-worker
+            sourcePath: shop-product/shop-worker/statefulset.yaml
+            replicas: 1
+  - name: smoke-check.yaml
+    kind: standalone
+    resources:
+      - kind: Pod
+        name: smoke-check
+        sourcePath: smoke-check.yaml

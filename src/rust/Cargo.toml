@@ -1,0 +1,33 @@
+# The agent's package and its dependencies.
+#
+# Everything from [package] down, and the Cargo.lock beside this file, are
+# copies of src/deps/agent in dashboard-kaptain-rust-musl-cross-with-deps,
+# the builder image this is compiled in. That image holds these dependencies
+# and no others, and the build is locked and offline, so a dependency cannot
+# be added or moved here alone. Change it there first, release that image,
+# then copy both files back.
+
+[package]
+name = "dashboard-kaptain-agent"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+jiff = "0.2"
+k8s-openapi = { version = "0.28", features = ["latest"] }
+kube = { version = "4.2", default-features = false, features = ["client", "rustls-tls", "ring"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "http2"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+serde = { version = "1", features = ["derive"] }
+serde-saphyr = "0.0.29"
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
+webpki-roots = "1"
+
+[profile.release]
+strip = true

@@ -1,0 +1,368 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kaptain.org/schemas/environment-content-data/part/1.1",
+  "title": "Kaptain Environment Content Data Part v1.1",
+  "description": "Schema for a part of a Kaptain environment content data record: the document under the key content-data.yaml of a ConfigMap named in the parts list of the index.\n",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "part",
+    "children"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "kaptain.org/environment-content-data-part/1.1",
+      "description": "Says that this is a part, and the version of this schema it was written to. The index declares kaptain.org/environment-content-data-index at the same version. A reader that does not know the version it finds should stop, not guess.\n"
+    },
+    "part": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "This part's number, the one in its name."
+    },
+    "children": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/topLevelUnit"
+      },
+      "description": "Whole top-level units, in name order. A unit is never spread over two parts.\n"
+    }
+  },
+  "$defs": {
+    "topLevelUnit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A dir unit is named for its dir. A standalone unit is named for its file, in full with the suffix.\n"
+        },
+        "kind": {
+          "enum": [
+            "product",
+            "app",
+            "bundle",
+            "set",
+            "standalone"
+          ]
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/resource"
+          },
+          "description": "Every resource in the unit, by source path, then kind, then name. For a product: only what does not belong to one of its units.\n"
+        },
+        "children": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/productUnit"
+          },
+          "description": "A product's units, in name order. Only a product has them."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "product"
+              }
+            }
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "children"
+                ]
+              },
+              {
+                "required": [
+                  "resources"
+                ]
+              }
+            ]
+          },
+          "else": {
+            "required": [
+              "resources"
+            ],
+            "properties": {
+              "children": false
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "standalone"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "name": {
+                "pattern": "\\.yaml$"
+              },
+              "resources": {
+                "minItems": 1,
+                "maxItems": 1
+              },
+              "version": false
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "set"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "version": false
+            }
+          }
+        }
+      ]
+    },
+    "productUnit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind",
+        "resources"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The unit's dir, directly under the product's."
+        },
+        "kind": {
+          "enum": [
+            "app",
+            "bundle"
+          ],
+          "description": "Always known: a dir in a product is a unit only when it carries data that says what it is.\n"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/resource"
+          }
+        }
+      }
+    },
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "name",
+        "sourcePath"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "apiGroup": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Absent for the core group."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourcePath": {
+          "type": "string",
+          "pattern": "^[^/].*\\.yaml$",
+          "description": "The manifest's path in the run's tree."
+        },
+        "clusterScoped": {
+          "const": true,
+          "description": "Present on a cluster-scoped resource. Every other resource is in the run's one namespace, which has the name the index gives.\n"
+        },
+        "replicas": {
+          "$ref": "#/$defs/count"
+        },
+        "minReplicas": {
+          "$ref": "#/$defs/count"
+        },
+        "maxReplicas": {
+          "$ref": "#/$defs/count"
+        },
+        "initContainers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/container"
+          }
+        },
+        "containers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/container"
+          }
+        },
+        "scaleTarget": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name"
+          ],
+          "dependentRequired": {
+            "apiGroup": [
+              "kind"
+            ]
+          },
+          "properties": {
+            "kind": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Absent when the manifest leaves it to a default."
+            },
+            "apiGroup": {
+              "$ref": "#/$defs/referenceApiGroup"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "description": "What this resource scales. With no kind, the manifest left the kind and its group to the scaler's default, and neither is here.\n"
+        },
+        "workloadRef": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "name"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "minLength": 1
+            },
+            "apiGroup": {
+              "$ref": "#/$defs/referenceApiGroup"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "description": "The workload this resource takes over in place of a pod template of its own.\n"
+        },
+        "creates": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "name"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "minLength": 1
+              },
+              "apiGroup": {
+                "$ref": "#/$defs/referenceApiGroup"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "description": "What this resource makes the cluster create, in the run's namespace. Only what the manifest names: something whose name the cluster chooses cannot be declared, and is not listed.\n"
+        },
+        "schedule": {
+          "type": "string",
+          "minLength": 1
+        },
+        "suspend": {
+          "type": "boolean"
+        },
+        "ttlSecondsAfterFinished": {
+          "$ref": "#/$defs/count",
+          "description": "A Job with one removes itself that long after it finishes, and is applied again by the next deploy.\n"
+        }
+      }
+    },
+    "referenceApiGroup": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The API group of the kind beside it, as on a resource: absent for the core group. A kind is only exact with its group, since two groups can share a kind name.\n"
+    },
+    "container": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "image": {
+          "type": "string",
+          "minLength": 1
+        },
+        "requests": {
+          "$ref": "#/$defs/quantities"
+        },
+        "limits": {
+          "$ref": "#/$defs/quantities"
+        }
+      }
+    },
+    "quantities": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Resource name to quantity, each quantity as a string."
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

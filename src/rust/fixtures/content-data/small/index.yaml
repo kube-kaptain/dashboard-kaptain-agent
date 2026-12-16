@@ -1,0 +1,7 @@
+# The index of a small environment: one product, in one part.
+apiVersion: kaptain.org/environment-content-data-index/1.1
+kind: environment
+name: run-shop-test
+version: 1.8.0
+parts:
+  - kaptain-environment-content-data-1-x2y5z
