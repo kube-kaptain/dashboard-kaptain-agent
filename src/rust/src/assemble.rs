@@ -245,13 +245,35 @@ fn found_workloads(cluster: &Cluster, workload_of: &BTreeMap<String, Key>) -> BT
         );
     }
 
+    // The version each workload was applied at, where its own labels say.
+    let mut applied: BTreeMap<Key, String> = BTreeMap::new();
+    let mut note = |kind: &str, meta: &ObjectMeta| {
+        if let Some(version) = version_label(meta) {
+            applied.insert(key(kind, &name_of(meta)), version);
+        }
+    };
+    cluster.deployments.iter().for_each(|workload| note("Deployment", &workload.metadata));
+    cluster.stateful_sets.iter().for_each(|workload| note("StatefulSet", &workload.metadata));
+    cluster.daemon_sets.iter().for_each(|workload| note("DaemonSet", &workload.metadata));
+
     let current_of = CurrentRevisions::of(cluster);
     for pod in &cluster.pods {
         let pod_name = name_of(&pod.metadata);
         let Some(workload_key) = workload_of.get(&pod_name) else {
             continue;
         };
-        let facts = pod_facts(pod, cluster, current_of.is_current(pod, workload_key));
+        let current = current_of.is_current(pod, workload_key);
+        let mut facts = pod_facts(pod, cluster, current);
+        // A pod of its workload's current revision was made from the template
+        // the workload now has, so it runs the workload's version whether or
+        // not it says so itself. Any other pod is left with what its own
+        // labels say: that is all there is to go by for one still around
+        // from an earlier revision.
+        if current == Some(true) {
+            if let Some(version) = applied.get(workload_key) {
+                facts.version = Some(version.clone());
+            }
+        }
         found
             .entry(workload_key.clone())
             // A pod nothing owns, or one whose owner has gone or is of a kind
@@ -499,6 +521,15 @@ impl CurrentRevisions {
     }
 }
 
+/// The version a workload or a pod says it is, on its own labels.
+fn version_label(meta: &ObjectMeta) -> Option<String> {
+    let labels = labels_of(meta);
+    labels
+        .get("kaptain.org/version")
+        .or_else(|| labels.get("app.kubernetes.io/version"))
+        .cloned()
+}
+
 fn pod_facts(pod: &Pod, cluster: &Cluster, current: Option<bool>) -> report::Pod {
     let name = name_of(&pod.metadata);
     let status = pod.status.clone().unwrap_or_default();
@@ -537,11 +568,7 @@ fn pod_facts(pod: &Pod, cluster: &Cluster, current: Option<bool>) -> report::Pod
         None
     };
 
-    let pod_labels = labels_of(&pod.metadata);
-    let version = pod_labels
-        .get("kaptain.org/version")
-        .or_else(|| pod_labels.get("app.kubernetes.io/version"))
-        .cloned();
+    let version = version_label(&pod.metadata);
 
     let job = match controller_of(&pod.metadata) {
         Some((kind, owner)) if kind == "Job" => Some(owner),
@@ -988,6 +1015,10 @@ mod tests {
         let old_pod = web.pods.iter().find(|p| p.name == "shop-web-old-m4t7z").unwrap();
         assert_eq!(new_pod.current, Some(true));
         assert_eq!(old_pod.current, Some(false));
+        // Each says its own version, and the old one's is all that tells
+        // what it is still running.
+        assert_eq!(new_pod.version.as_deref(), Some("2.3.1"));
+        assert_eq!(old_pod.version.as_deref(), Some("2.3.0"));
         assert_eq!(new_pod.restarts, 4);
         assert_eq!(new_pod.last_restart_at.as_deref(), Some("2026-12-10T08:51:17Z"));
         let resources = new_pod.resources.as_ref().unwrap();
@@ -1026,6 +1057,27 @@ mod tests {
         println!("REPORT-JSON-BEGIN");
         println!("{}", serde_json::to_string_pretty(&report).unwrap());
         println!("REPORT-JSON-END");
+    }
+
+    #[tokio::test]
+    async fn a_pod_of_the_current_revision_takes_its_workloads_version() {
+        let mut cluster = cluster();
+        // The workload says what version it was applied at, and its pods say
+        // nothing, as with a package whose pod template carries no version.
+        cluster.deployments[0].metadata.labels =
+            Some([("kaptain.org/version".to_string(), "2.3.1".to_string())].into_iter().collect());
+        cluster.pods[0].metadata.labels = None;
+        cluster.pods[1].metadata.labels = None;
+
+        let report = report(&cluster, &config(), "2026-12-10T09:30:00Z".to_string())
+            .await
+            .unwrap();
+        let web = report.units[0].workloads.iter().find(|w| w.name == "shop-web").unwrap();
+        let version_of = |name: &str| web.pods.iter().find(|p| p.name == name).unwrap().version.clone();
+        assert_eq!(version_of("shop-web-new-x2k8q").as_deref(), Some("2.3.1"));
+        // One left from an earlier revision was not made from the template
+        // the workload has now, so nothing is claimed for it.
+        assert_eq!(version_of("shop-web-old-m4t7z"), None);
     }
 
     #[tokio::test]
