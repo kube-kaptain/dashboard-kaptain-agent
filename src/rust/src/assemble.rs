@@ -18,7 +18,7 @@ use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{Pod, Service};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, Time};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A workload's kind and name: what a declaration is matched on.
 pub type Key = (String, String);
@@ -161,6 +161,24 @@ pub async fn report(cluster: &Cluster, config: &Config, observed_at: String) -> 
         });
     }
 
+    // Each deploy leaves its Jobs behind, one a version, since a Job is never
+    // changed in place. One that a deploy of this environment applied, that
+    // is no longer declared and has finished, is not an orphan and is not
+    // shown: it is an earlier run of something that is declared now. One
+    // still running is shown, since it should not be. A Job nothing of ours
+    // applied is an orphan whatever its state.
+    let left_by_a_deploy: BTreeSet<String> = cluster
+        .jobs
+        .iter()
+        .filter(|job| applied_by_a_deploy(&job.metadata, &config.namespace))
+        .map(|job| name_of(&job.metadata))
+        .collect();
+    let finished_and_ours = |workload: &report::Workload| {
+        workload.kind == "Job"
+            && left_by_a_deploy.contains(&workload.name)
+            && workload.jobs.first().is_some_and(|job| job.state != "running")
+    };
+
     Ok(report::Report {
         api_version: report::API_VERSION,
         environment: report::Environment {
@@ -178,7 +196,18 @@ pub async fn report(cluster: &Cluster, config: &Config, observed_at: String) -> 
         deploy: cluster.deploy_state.as_ref().map(deploy_state),
         units,
         // What is left was found and matched no declaration.
-        orphans: found.into_values().collect(),
+        orphans: found.into_values().filter(|workload| !finished_and_ours(workload)).collect(),
+    })
+}
+
+/// Whether a deploy of this environment applied the thing. It is the test
+/// the deploy's own clean up makes: every apply of a deploy is made under the
+/// field manager kaptain/<kind of environment>/<environment>, and an
+/// environment is named for its namespace.
+fn applied_by_a_deploy(meta: &ObjectMeta, namespace: &str) -> bool {
+    meta.managed_fields.iter().flatten().any(|entry| {
+        let mut parts = entry.manager.as_deref().unwrap_or_default().split('/');
+        parts.next() == Some("kaptain") && parts.next().is_some() && parts.next() == Some(namespace) && parts.next().is_none()
     })
 }
 
@@ -1078,6 +1107,84 @@ mod tests {
         // One left from an earlier revision was not made from the template
         // the workload has now, so nothing is claimed for it.
         assert_eq!(version_of("shop-web-old-m4t7z"), None);
+    }
+
+    #[tokio::test]
+    async fn a_job_an_earlier_deploy_left_is_no_orphan_once_it_has_finished() {
+        let mut cluster = cluster();
+        // A declaration with a Job of its own in it: shop-seed.
+        cluster.content_index = Some(include_str!("../fixtures/content-data/full/index.yaml").to_string());
+        cluster.content_parts = vec![
+            include_str!("../fixtures/content-data/full/part-1.yaml").to_string(),
+            include_str!("../fixtures/content-data/full/part-2.yaml").to_string(),
+        ];
+        // A Job as whoever applied it left it, by the field manager on it.
+        let job = |name: &str, manager: &str, status: serde_json::Value| -> Job {
+            from(json!({
+                "metadata": {
+                    "name": name,
+                    "creationTimestamp": "2026-11-02T10:00:00Z",
+                    "managedFields": [
+                        { "manager": "kube-controller-manager", "operation": "Update" },
+                        { "manager": manager, "operation": "Apply" }
+                    ]
+                },
+                "status": status
+            }))
+        };
+        let complete = || json!({ "succeeded": 1, "conditions": [{ "type": "Complete", "status": "True" }] });
+        let failed = || json!({ "failed": 3, "conditions": [{ "type": "Failed", "status": "True" }] });
+        let ours = "kaptain/env/run-shop-test";
+
+        // Declared now.
+        cluster.jobs.push(job("shop-seed", ours, complete()));
+        // Left by earlier deploys of this environment, and finished: one
+        // whose pod is still there, one whose pod has gone, one that failed.
+        cluster.jobs.push(job("shop-seed-1-7-9", ours, complete()));
+        cluster.pods.push(pod("shop-seed-1-7-9-k2j4h", Some(("Job", "shop-seed-1-7-9")), json!({}), running(0)));
+        cluster.jobs.push(job("shop-seed-1-7-5", ours, complete()));
+        cluster.jobs.push(job("shop-seed-1-7-1", ours, failed()));
+        // Left by an earlier deploy and still going.
+        cluster.jobs.push(job("shop-seed-1-7-8", ours, json!({ "active": 1 })));
+        // Applied by hand, and by a deploy of some other environment.
+        cluster.jobs.push(job("shop-seed-by-hand", "kubectl-client-side-apply", complete()));
+        cluster.jobs.push(job("shop-seed-elsewhere", "kaptain/env/run-shop-prod", complete()));
+
+        let report = report(&cluster, &config(), "2026-12-10T09:30:00Z".to_string())
+            .await
+            .unwrap();
+
+        let declared = report
+            .units
+            .iter()
+            .flat_map(|unit| unit.workloads.iter())
+            .find(|workload| workload.kind == "Job" && workload.name == "shop-seed")
+            .expect("the declared Job is reported");
+        assert!(declared.found);
+
+        let orphan_jobs: Vec<&str> = report
+            .orphans
+            .iter()
+            .filter(|workload| workload.kind == "Job")
+            .map(|workload| workload.name.as_str())
+            .collect();
+        assert_eq!(orphan_jobs, vec!["shop-seed-1-7-8", "shop-seed-by-hand", "shop-seed-elsewhere"]);
+        // The pod of a finished Job that is left out goes with it.
+        assert!(report.orphans.iter().all(|workload| workload.name != "shop-seed-1-7-9"));
+    }
+
+    #[test]
+    fn a_deploys_field_manager_is_told_from_any_other() {
+        let with = |manager: &str| -> ObjectMeta {
+            from(json!({ "name": "x", "managedFields": [{ "manager": manager, "operation": "Apply" }] }))
+        };
+        assert!(applied_by_a_deploy(&with("kaptain/env/run-shop-test"), "run-shop-test"));
+        assert!(applied_by_a_deploy(&with("kaptain/meta-env/run-platform-a"), "run-platform-a"));
+        assert!(!applied_by_a_deploy(&with("kaptain/env/run-shop-test"), "run-shop"));
+        assert!(!applied_by_a_deploy(&with("kaptain/env/run-shop-test/more"), "run-shop-test"));
+        assert!(!applied_by_a_deploy(&with("kubectl-client-side-apply"), "run-shop-test"));
+        assert!(!applied_by_a_deploy(&with("helm"), "run-shop-test"));
+        assert!(!applied_by_a_deploy(&from(json!({ "name": "x" })), "run-shop-test"));
     }
 
     #[tokio::test]
