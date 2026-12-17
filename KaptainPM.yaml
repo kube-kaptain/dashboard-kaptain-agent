@@ -19,12 +19,14 @@ spec:
         container:
           # The probes only. The agent takes no other connection.
           port: 8080
+          imageReferenceStyle: project-name-prefixed-combined
           resources:
             memory: 96Mi
             cpuRequest: 25m
         security:
           # It reads its own namespace through the Kubernetes api.
           automountServiceAccountToken: true
+          imagePullSecrets: DISABLED
       serviceAccount:
         enabled: true
       service:
