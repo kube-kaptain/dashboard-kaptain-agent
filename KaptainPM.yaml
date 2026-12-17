@@ -26,6 +26,7 @@ spec:
         security:
           # It reads its own namespace through the Kubernetes api.
           automountServiceAccountToken: true
+          imagePullSecrets: DISABLED
       serviceAccount:
         enabled: true
       service:
