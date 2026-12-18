@@ -28,8 +28,8 @@ the plain word `none` in the secret.
 | `DashboardKaptainAgent/RetentionDays`                         | `21`                     | How long the api keeps this environment's history   |
 | `DashboardKaptainAgent/DoNotProbe`                            | `none`                   | Services never to connect to, by name               |
 | `DashboardKaptainAgent/ApiCaPem`                              | `none`                   | An extra certificate authority to trust for the api |
-| `DashboardKaptainAgent/CpuRequest`                            | `25m`                    | CPU requested                                       |
-| `DashboardKaptainAgent/Memory`                                | `96Mi`                   | Memory requested, and the limit                     |
+| `DashboardKaptainAgent/CpuRequest`                            | `10m`                    | CPU requested                                       |
+| `DashboardKaptainAgent/Memory`                                | `40Mi`                   | Memory requested, and the limit                     |
 | `DashboardKaptainAgent/EphemeralStorage`                      | `60Mi`                   | Scratch disk requested, and the limit               |
 | `DashboardKaptainAgent/EnvironmentDockerRegistryAndNamespace` | `ghcr.io/kube-kaptain`   | Where the image is pulled from                      |
 
