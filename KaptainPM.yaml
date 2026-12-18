@@ -21,8 +21,9 @@ spec:
           port: 8080
           imageReferenceStyle: project-name-prefixed-combined
           resources:
-            memory: 96Mi
-            cpuRequest: 25m
+            memory: ${DashboardKaptainAgent/Memory}
+            cpuRequest: ${DashboardKaptainAgent/CpuRequest}
+            ephemeralStorage: ${DashboardKaptainAgent/EphemeralStorage}
         security:
           # It reads its own namespace through the Kubernetes api.
           automountServiceAccountToken: true
