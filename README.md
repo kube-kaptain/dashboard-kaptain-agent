@@ -27,6 +27,7 @@ the plain word `none` in the secret.
 | `DashboardKaptainAgent/SamplePeriodSeconds`                   | `60`                     | How often the namespace is read and reported        |
 | `DashboardKaptainAgent/RetentionDays`                         | `21`                     | How long the api keeps this environment's history   |
 | `DashboardKaptainAgent/DoNotProbe`                            | `none`                   | Services never to connect to, by name               |
+| `DashboardKaptainAgent/RecordTerminationMessageOnRestart`     | `true`                   | Whether a restart's termination message is reported |
 | `DashboardKaptainAgent/ApiCaPem`                              | `none`                   | An extra certificate authority to trust for the api |
 | `DashboardKaptainAgent/CpuRequest`                            | `10m`                    | CPU requested                                       |
 | `DashboardKaptainAgent/Memory`                                | `40Mi`                   | Memory requested, and the limit                     |

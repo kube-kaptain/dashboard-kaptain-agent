@@ -15,7 +15,7 @@ use crate::report;
 use anyhow::{Context, Result};
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, ReplicaSet, StatefulSet};
 use k8s_openapi::api::batch::v1::{CronJob, Job};
-use k8s_openapi::api::core::v1::{Pod, Service};
+use k8s_openapi::api::core::v1::{ContainerStatus, Pod, Service};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, Time};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use std::collections::{BTreeMap, BTreeSet};
@@ -132,7 +132,7 @@ pub async fn report(cluster: &Cluster, config: &Config, observed_at: String) -> 
     }
 
     let workload_of = workload_of_each_pod(cluster);
-    let mut found = found_workloads(cluster, &workload_of);
+    let mut found = found_workloads(cluster, config, &workload_of);
     attach_services(cluster, config, &workload_of, &mut found).await;
 
     let mut units = Vec::new();
@@ -230,7 +230,11 @@ fn deploy_state(data: &BTreeMap<String, String>) -> report::Deploy {
 /// Every workload in the namespace, by kind and name, with its facts and its
 /// pods. ReplicaSets that belong to a Deployment and Jobs that belong to a
 /// CronJob are not workloads of their own: they show under their owner.
-fn found_workloads(cluster: &Cluster, workload_of: &BTreeMap<String, Key>) -> BTreeMap<Key, report::Workload> {
+fn found_workloads(
+    cluster: &Cluster,
+    config: &Config,
+    workload_of: &BTreeMap<String, Key>,
+) -> BTreeMap<Key, report::Workload> {
     let mut found: BTreeMap<Key, report::Workload> = BTreeMap::new();
 
     for deployment in &cluster.deployments {
@@ -292,7 +296,7 @@ fn found_workloads(cluster: &Cluster, workload_of: &BTreeMap<String, Key>) -> BT
             continue;
         };
         let current = current_of.is_current(pod, workload_key);
-        let mut facts = pod_facts(pod, cluster, current);
+        let mut facts = pod_facts(pod, cluster, config, current);
         // A pod of its workload's current revision was made from the template
         // the workload now has, so it runs the workload's version whether or
         // not it says so itself. Any other pod is left with what its own
@@ -559,7 +563,37 @@ fn version_label(meta: &ObjectMeta) -> Option<String> {
         .cloned()
 }
 
-fn pod_facts(pod: &Pod, cluster: &Cluster, current: Option<bool>) -> report::Pod {
+/// The most a termination message is sent at, in characters. Kubernetes
+/// keeps no more than this many bytes of one.
+const TERMINATION_MESSAGE_LIMIT: usize = 4096;
+
+/// How the run before a pod's most recent restart ended: the last
+/// terminated state of whichever container finished last. None where no
+/// container has restarted.
+fn last_restart(statuses: &[&ContainerStatus], with_message: bool) -> Option<report::LastRestart> {
+    let (container, ended) = statuses
+        .iter()
+        .filter_map(|container| Some((container, container.last_state.as_ref()?.terminated.as_ref()?)))
+        .max_by_key(|(_, ended)| ended.finished_at.clone())?;
+    let message = ended
+        .message
+        .as_deref()
+        .filter(|_| with_message)
+        .map(str::trim)
+        .filter(|message| !message.is_empty())
+        .map(|message| message.chars().take(TERMINATION_MESSAGE_LIMIT).collect());
+    Some(report::LastRestart {
+        container: container.name.clone(),
+        reason: ended.reason.clone().filter(|reason| !reason.is_empty()),
+        exit_code: ended.exit_code,
+        signal: ended.signal.filter(|signal| *signal > 0),
+        started_at: time(&ended.started_at),
+        finished_at: time(&ended.finished_at),
+        message,
+    })
+}
+
+fn pod_facts(pod: &Pod, cluster: &Cluster, config: &Config, current: Option<bool>) -> report::Pod {
     let name = name_of(&pod.metadata);
     let status = pod.status.clone().unwrap_or_default();
     let statuses: Vec<_> = status
@@ -585,6 +619,7 @@ fn pod_facts(pod: &Pod, cluster: &Cluster, current: Option<bool>) -> report::Pod
         .filter_map(|container| container.last_state.as_ref()?.terminated.as_ref()?.finished_at.clone())
         .max()
         .map(|time| time.0.to_string());
+    let last_restart = last_restart(&statuses, config.record_termination_message_on_restart);
 
     let phase = status.phase.clone().unwrap_or_else(|| "Unknown".to_string());
     let finished_at = if phase == "Succeeded" || phase == "Failed" {
@@ -613,6 +648,7 @@ fn pod_facts(pod: &Pod, cluster: &Cluster, current: Option<bool>) -> report::Pod
         current,
         restarts,
         last_restart_at,
+        last_restart,
         created_at: time(&pod.metadata.creation_timestamp),
         started_at: time(&status.start_time),
         finished_at,
@@ -846,6 +882,7 @@ mod tests {
             retention_days: 21,
             // Named here so that the test opens no connection.
             do_not_probe: vec!["shop-web".to_string()],
+            record_termination_message_on_restart: true,
             api_ca_pem: None,
             version: "1.1".to_string(),
             pod_name: None,
@@ -885,7 +922,8 @@ mod tests {
         });
         if restarts > 0 {
             container["lastState"] = json!({ "terminated": {
-                "exitCode": 1, "reason": "Error", "finishedAt": "2026-12-10T08:51:17Z"
+                "exitCode": 1, "reason": "Error", "message": "could not reach the database\n",
+                "startedAt": "2026-12-10T04:39:02Z", "finishedAt": "2026-12-10T08:51:17Z"
             } });
         }
         json!({
@@ -1050,6 +1088,18 @@ mod tests {
         assert_eq!(old_pod.version.as_deref(), Some("2.3.0"));
         assert_eq!(new_pod.restarts, 4);
         assert_eq!(new_pod.last_restart_at.as_deref(), Some("2026-12-10T08:51:17Z"));
+        assert_eq!(
+            serde_json::to_value(new_pod.last_restart.as_ref().unwrap()).unwrap(),
+            json!({
+                "container": "default-app",
+                "reason": "Error",
+                "exitCode": 1,
+                "startedAt": "2026-12-10T04:39:02Z",
+                "finishedAt": "2026-12-10T08:51:17Z",
+                "message": "could not reach the database"
+            })
+        );
+        assert!(old_pod.last_restart.is_none());
         let resources = new_pod.resources.as_ref().unwrap();
         assert_eq!(resources.cpu.as_ref().unwrap().request, Some(250));
         assert_eq!(resources.cpu.as_ref().unwrap().in_use, Some(180));
@@ -1171,6 +1221,60 @@ mod tests {
         assert_eq!(orphan_jobs, vec!["shop-seed-1-7-8", "shop-seed-by-hand", "shop-seed-elsewhere"]);
         // The pod of a finished Job that is left out goes with it.
         assert!(report.orphans.iter().all(|workload| workload.name != "shop-seed-1-7-9"));
+    }
+
+    #[test]
+    fn the_last_restart_is_the_container_that_finished_last() {
+        let container = |name: &str, last: serde_json::Value| -> ContainerStatus {
+            from(json!({
+                "name": name, "image": "example", "imageID": "", "ready": true, "restartCount": 1,
+                "state": { "running": { "startedAt": "2026-12-10T09:00:00Z" } },
+                "lastState": last
+            }))
+        };
+        let never = container("steady", json!({}));
+        let earlier = container("sidecar", json!({ "terminated": {
+            "exitCode": 2, "reason": "Error", "finishedAt": "2026-12-10T07:00:00Z"
+        } }));
+        let later = container("default-app", json!({ "terminated": {
+            "exitCode": 137, "reason": "OOMKilled", "signal": 0, "message": "  \n",
+            "startedAt": "2026-12-10T04:39:02Z", "finishedAt": "2026-12-10T08:51:17Z"
+        } }));
+        // One Kubernetes lost track of says only how it ended.
+        let lost = container("lost", json!({ "terminated": { "exitCode": 137, "reason": "ContainerStatusUnknown" } }));
+
+        let found = last_restart(&[&never, &later, &earlier, &lost], true).unwrap();
+        assert_eq!(
+            serde_json::to_value(&found).unwrap(),
+            json!({
+                "container": "default-app",
+                "reason": "OOMKilled",
+                "exitCode": 137,
+                "startedAt": "2026-12-10T04:39:02Z",
+                "finishedAt": "2026-12-10T08:51:17Z"
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(last_restart(&[&lost], true).unwrap()).unwrap(),
+            json!({ "container": "lost", "reason": "ContainerStatusUnknown", "exitCode": 137 })
+        );
+        assert!(last_restart(&[&never], true).is_none());
+    }
+
+    #[test]
+    fn a_termination_message_is_sent_only_where_the_agent_is_set_to() {
+        let container: ContainerStatus = from(json!({
+            "name": "default-app", "image": "example", "imageID": "", "ready": true, "restartCount": 1,
+            "lastState": { "terminated": {
+                "exitCode": 1, "reason": "Error", "message": "x".repeat(5000),
+                "finishedAt": "2026-12-10T08:51:17Z"
+            } }
+        }));
+        let sent = last_restart(&[&container], true).unwrap();
+        assert_eq!(sent.message.unwrap().chars().count(), TERMINATION_MESSAGE_LIMIT);
+        let kept_back = last_restart(&[&container], false).unwrap();
+        assert_eq!(kept_back.message, None);
+        assert_eq!(kept_back.exit_code, 1);
     }
 
     #[test]

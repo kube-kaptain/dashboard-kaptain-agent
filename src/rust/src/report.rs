@@ -180,6 +180,8 @@ pub struct Pod {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_restart_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_restart: Option<LastRestart>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub created_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at: Option<String>,
@@ -191,6 +193,24 @@ pub struct Pod {
     pub job: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resources: Option<Resources>,
+}
+
+/// How the run before a pod's most recent restart ended.
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LastRestart {
+    pub container: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub exit_code: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signal: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 #[derive(Serialize, Default)]
