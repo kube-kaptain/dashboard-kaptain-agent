@@ -1,0 +1,213 @@
+{
+  "apiVersion": "kaptain.org/dashboard-report/1.1",
+  "environment": {
+    "name": "run-shop-test",
+    "kind": "environment",
+    "version": "1.8.0"
+  },
+  "agent": {
+    "version": "1.1",
+    "samplePeriodSeconds": 60,
+    "retentionDays": 21
+  },
+  "observedAt": "2026-12-10T09:30:00Z",
+  "deploy": {
+    "state": "stable",
+    "version": "1.8.0",
+    "finishedVersion": "1.8.0",
+    "finishedAt": "2026-12-09T14:09:40Z"
+  },
+  "units": [
+    {
+      "kind": "product",
+      "name": "shop-product",
+      "shortName": "shop",
+      "version": "1.4.3",
+      "workloads": [
+        {
+          "kind": "CronJob",
+          "name": "shop-report",
+          "path": "shop-product/shop-report/cronjob.yaml",
+          "project": "shop-report",
+          "version": "1.0.7",
+          "found": true,
+          "jobs": [
+            {
+              "name": "shop-report-29422620",
+              "state": "completed",
+              "active": 0,
+              "succeeded": 1,
+              "failed": 0,
+              "startedAt": "2026-12-10T09:00:00Z",
+              "finishedAt": "2026-12-10T09:00:42Z"
+            }
+          ],
+          "cronJob": {
+            "schedule": "0 * * * *",
+            "lastScheduledAt": "2026-12-10T09:00:00Z"
+          },
+          "pods": [
+            {
+              "name": "shop-report-29422620-h7q2d",
+              "phase": "Succeeded",
+              "ready": false,
+              "restarts": 0,
+              "createdAt": "2026-12-09T14:05:02Z",
+              "finishedAt": "2026-12-10T09:00:42Z",
+              "job": "shop-report-29422620",
+              "resources": {
+                "cpu": {
+                  "request": 250
+                },
+                "memory": {
+                  "request": 268435456,
+                  "limit": 536870912
+                },
+                "disk": {
+                  "request": 104857600
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "Deployment",
+          "name": "shop-web",
+          "path": "shop-product/shop-web/deployment.yaml",
+          "project": "shop-web",
+          "version": "2.3.1",
+          "found": true,
+          "createdAt": "2026-09-01T08:00:00Z",
+          "replicas": {
+            "desired": 2,
+            "current": 3,
+            "updated": 2,
+            "ready": 3,
+            "available": 3
+          },
+          "settled": false,
+          "services": [
+            {
+              "name": "shop-web",
+              "ports": [
+                {
+                  "port": 80,
+                  "name": "http",
+                  "result": "excluded"
+                }
+              ]
+            }
+          ],
+          "pods": [
+            {
+              "name": "shop-web-new-x2k8q",
+              "phase": "Running",
+              "ready": true,
+              "current": true,
+              "restarts": 4,
+              "lastRestartAt": "2026-12-10T08:51:17Z",
+              "lastRestart": {
+                "container": "default-app",
+                "reason": "Error",
+                "exitCode": 1,
+                "startedAt": "2026-12-10T04:39:02Z",
+                "finishedAt": "2026-12-10T08:51:17Z",
+                "message": "could not reach the database"
+              },
+              "createdAt": "2026-12-09T14:05:02Z",
+              "startedAt": "2026-12-09T14:05:03Z",
+              "version": "2.3.1",
+              "resources": {
+                "cpu": {
+                  "request": 250,
+                  "use": 180
+                },
+                "memory": {
+                  "request": 268435456,
+                  "limit": 536870912,
+                  "use": 301989888
+                },
+                "disk": {
+                  "request": 104857600
+                }
+              }
+            },
+            {
+              "name": "shop-web-old-m4t7z",
+              "phase": "Running",
+              "ready": true,
+              "current": false,
+              "restarts": 0,
+              "createdAt": "2026-12-09T14:05:02Z",
+              "startedAt": "2026-12-09T14:05:03Z",
+              "version": "2.3.0",
+              "resources": {
+                "cpu": {
+                  "request": 250
+                },
+                "memory": {
+                  "request": 268435456,
+                  "limit": 536870912
+                },
+                "disk": {
+                  "request": 104857600
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "Deployment",
+          "name": "shop-worker",
+          "path": "shop-product/shop-worker/deployment.yaml",
+          "project": "shop-worker",
+          "version": "1.9.0",
+          "found": false
+        }
+      ]
+    }
+  ],
+  "orphans": [
+    {
+      "kind": "Deployment",
+      "name": "stray",
+      "found": true,
+      "replicas": {
+        "desired": 1,
+        "current": 1,
+        "updated": 1,
+        "ready": 1,
+        "available": 1
+      },
+      "settled": true
+    },
+    {
+      "kind": "Pod",
+      "name": "debug-shell",
+      "found": true,
+      "createdAt": "2026-12-09T14:05:02Z",
+      "pods": [
+        {
+          "name": "debug-shell",
+          "phase": "Running",
+          "ready": true,
+          "restarts": 0,
+          "createdAt": "2026-12-09T14:05:02Z",
+          "startedAt": "2026-12-09T14:05:03Z",
+          "resources": {
+            "cpu": {
+              "request": 250
+            },
+            "memory": {
+              "request": 268435456,
+              "limit": 536870912
+            },
+            "disk": {
+              "request": 104857600
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

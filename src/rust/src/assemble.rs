@@ -1131,11 +1131,18 @@ mod tests {
         assert_eq!(deploy.state.as_deref(), Some("stable"));
         assert_eq!(deploy.exit_code, None);
 
-        // Printed for checking against the schema by hand:
-        // cargo test -- --nocapture a_namespace_becomes_a_report
-        println!("REPORT-JSON-BEGIN");
-        println!("{}", serde_json::to_string_pretty(&report).unwrap());
-        println!("REPORT-JSON-END");
+        // The whole report as it is sent is kept in a file, and the build
+        // checks that file against the released report schema. So what is
+        // built here has to be what is kept there. Where the report changes
+        // on purpose, the file takes what is printed.
+        let built = serde_json::to_string_pretty(&report).unwrap();
+        let kept = include_str!("../fixtures/report/full.json");
+        if built.trim_end() != kept.trim_end() {
+            println!("REPORT-JSON-BEGIN");
+            println!("{built}");
+            println!("REPORT-JSON-END");
+            panic!("the report built is not the one kept in fixtures/report/full.json: it is printed above");
+        }
     }
 
     #[tokio::test]
