@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kaptain.org/schemas/dashboard-kaptain-api/config/1.3",
+  "title": "Kaptain Dashboard Config v1.3",
+  "description": "The dashboard api's central config: expected environments, the pipelines they form, and the scoring that ranks rows.\n",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "environments",
+    "pipelines"
+  ],
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "pattern": "^kaptain\\.org/dashboard-config/[0-9]+\\.[0-9]+$",
+      "description": "kaptain.org/dashboard-config/ followed by the version of this schema the config was written to, for example kaptain.org/dashboard-config/1.3.\n"
+    },
+    "environments": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "Every environment expected to report, keyed by its full name. One that has never reported shows grey.\n",
+      "propertyNames": {
+        "$ref": "#/$defs/environmentName"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cluster"
+        ],
+        "properties": {
+          "cluster": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The cluster the environment lives in. For people to read; nothing depends on it."
+          },
+          "clusterParent": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What the cluster is within: an account, a project, a subscription, or whatever its provider calls it. It tells apart two clusters of the same name. For people to read; nothing depends on it.\n"
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The name to show for the environment. Without one its own name is shown. No two environments may share one.\n"
+          }
+        }
+      }
+    },
+    "pipelines": {
+      "type": "array",
+      "minItems": 1,
+      "description": "One tab each, in this order. Two pipelines may share environments. An environment in no pipeline is shown on a tab the api supplies.\n",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "environments"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id",
+            "description": "What links use for the pipeline. The id unassigned is reserved for the tab the api supplies.\n",
+            "not": {
+              "const": "unassigned"
+            }
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The name on the tab. Without one the id is shown."
+          },
+          "description": {
+            "type": "string"
+          },
+          "environments": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "The pipeline's environments, first to last. This is the column order, and the order versions are expected to travel in.\n",
+            "items": {
+              "$ref": "#/$defs/environmentName"
+            }
+          }
+        }
+      }
+    },
+    "reporting": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How the api treats what environments report. Applies to every environment.",
+      "properties": {
+        "outOfDateAfterPeriods": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many of its own sample periods an environment may go without reporting before it is out of date. Environments report to the api; the api never calls them, so it can only say how old the last report is. Once out of date, nothing the environment last said is shown. Each environment's agent declares its period with every report, so one number here suits environments that report at different rates. Left out, the api uses 2.\n"
+        }
+      }
+    },
+    "scoring": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How a row's priority is worked out. Left out, the api uses its own statuses and strategies. Either part can be given without the other.\n",
+      "properties": {
+        "statuses": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The band each status falls in. The statuses are fixed, because the api derives them; the bands are named here. Those given are laid over the api's own, so only a status wanted in another band need be named. The api's own: orphan, missing, down and not-reachable in broken, unsettled in dodgy, environment-skipped in out-of-sequence, upgrade-available in changed, healthy in none. A band no strategy lists scores nothing. Where two statuses of one band hold for a cell, it shows the one listed first here: that order is fixed and does not depend on how the config is written.\n",
+          "properties": {
+            "orphan": {
+              "$ref": "#/$defs/id"
+            },
+            "missing": {
+              "$ref": "#/$defs/id"
+            },
+            "down": {
+              "$ref": "#/$defs/id"
+            },
+            "not-reachable": {
+              "$ref": "#/$defs/id"
+            },
+            "unsettled": {
+              "$ref": "#/$defs/id"
+            },
+            "environment-skipped": {
+              "$ref": "#/$defs/id"
+            },
+            "upgrade-available": {
+              "$ref": "#/$defs/id"
+            },
+            "healthy": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        },
+        "strategies": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The priority rules a reader can choose between. Those given replace the api's own, all of them. The api's own are two: default, which is the default, with bands changed, out-of-sequence, dodgy, broken; and out-of-sequence-higher, with bands changed, dodgy, out-of-sequence, broken.\n",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "bands",
+              "positionWeights"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "displayName": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": {
+                "type": "string"
+              },
+              "default": {
+                "type": "boolean",
+                "description": "The rule used when the reader has chosen none. Exactly one strategy has it."
+              },
+              "bands": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "description": "The bands that score, least severe first. Each weighs enough more than the one before it that no number of cells in a lower band can add up to one cell in the next.\n",
+                "items": {
+                  "$ref": "#/$defs/id"
+                }
+              },
+              "positionWeights": {
+                "type": "string",
+                "enum": [
+                  "doubling"
+                ],
+                "description": "How much each column counts. doubling gives the first column 1 and each column after it twice the one before, so a problem in one environment outweighs the same problem in every environment before it put together.\n"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "environmentName": {
+      "type": "string",
+      "pattern": "^run-[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "An environment's full name. Environment names always start with run-."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "Lower case letters and digits, in parts joined by hyphens."
+    }
+  }
+}

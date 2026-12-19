@@ -8,14 +8,17 @@
 #
 #   1. Downloads the environment content data schemas at the pinned version
 #      and checks the committed copies against them.
-#   2. Checks every content data fixture against those schemas.
+#   2. Does the same for the dashboard api schemas.
+#   3. Checks every content data fixture against its schemas.
 #
-# Inputs (environment variables): see the two scripts.
+# Inputs (environment variables): see the three scripts.
 #
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 "${SCRIPT_DIR}/download-and-enforce-environment-content-data-schemas.bash"
+echo ""
+"${SCRIPT_DIR}/download-and-enforce-dashboard-kaptain-api-schemas.bash"
 echo ""
 "${SCRIPT_DIR}/verify-fixtures-on-schemas.bash"

@@ -1,0 +1,617 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kaptain.org/schemas/dashboard-kaptain-api/report/1.3",
+  "title": "Kaptain Dashboard Report v1.3",
+  "description": "The body an agent pushes to the dashboard api: the declared contents of one environment and what was found running for them, at one moment.\n",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "environment",
+    "agent",
+    "observedAt",
+    "units"
+  ],
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "pattern": "^kaptain\\.org/dashboard-report/[0-9]+\\.[0-9]+$",
+      "description": "kaptain.org/dashboard-report/ followed by the version of this schema the report was written to, for example kaptain.org/dashboard-report/1.1.\n"
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind",
+        "version"
+      ],
+      "description": "The environment the agent runs in. One environment is one namespace.",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/environmentName"
+        },
+        "shortName": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The environment's short name, as its declaration carries it."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "environment",
+            "run-platform"
+          ],
+          "description": "Whether this is an application environment or a run platform."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The version of the environment's declaration now deployed."
+        }
+      }
+    },
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "samplePeriodSeconds",
+        "retentionDays"
+      ],
+      "description": "The agent, and what its environment asks of the api.",
+      "properties": {
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The agent's own version."
+        },
+        "samplePeriodSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How often the agent reports. The api goes by this to tell when the environment has gone quiet.\n"
+        },
+        "retentionDays": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How long this environment wants its history kept. The api keeps it that long, up to a cap of its own.\n"
+        }
+      }
+    },
+    "observedAt": {
+      "$ref": "#/$defs/timestamp",
+      "description": "When the agent read the cluster for this report. UTC."
+    },
+    "deploy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What the environment's deploy state says: what a deploy is doing and how the last one ended. Left out if the agent found no deploy state. Any key the deploy state does not hold is left out.\n",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "deploying",
+            "stable",
+            "failed",
+            "interrupted"
+          ]
+        },
+        "version": {
+          "type": "string",
+          "description": "The version being deployed, or last deployed."
+        },
+        "phase": {
+          "type": "string",
+          "description": "The phase the deploy is in, or was last seen in."
+        },
+        "lock": {
+          "type": "string",
+          "description": "The lock that phase is in. Not there outside one."
+        },
+        "startedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "failedPhase": {
+          "type": "string",
+          "description": "The phase that failed, after a failure."
+        },
+        "exitCode": {
+          "type": "integer",
+          "description": "What the failed phase exited with."
+        },
+        "finishedVersion": {
+          "type": "string",
+          "description": "The version of the last full run that finished."
+        },
+        "finishedAt": {
+          "$ref": "#/$defs/timestamp"
+        }
+      }
+    },
+    "units": {
+      "type": "array",
+      "description": "What the environment declares: its products, and the apps and bundles that belong to no product. Each carries the workloads it declares, and each of those says whether it was found and in what state.\n",
+      "items": {
+        "$ref": "#/$defs/unit"
+      }
+    },
+    "orphans": {
+      "type": "array",
+      "description": "What was found in the namespace that the environment does not declare: a workload nothing declares, or a pod nothing owns. A pod owned by an orphan workload is listed under that workload, not here by itself.\n",
+      "items": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/workload"
+          },
+          {
+            "properties": {
+              "found": {
+                "const": true
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "An RFC 3339 time, in UTC."
+    },
+    "environmentName": {
+      "type": "string",
+      "pattern": "^run-[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "An environment's full name. Environment names always start with run-."
+    },
+    "unit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "name",
+        "workloads"
+      ],
+      "description": "One entry in the environment's contents that declares something that runs. A unit that declares nothing that runs is not reported.\n",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "product",
+            "app",
+            "bundle",
+            "set",
+            "standalone"
+          ],
+          "description": "As the environment's content data has it. set is a dir of manifests that nothing describes, and standalone is one loose manifest.\n"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The unit's name in the environment's content data: for a product its full name, with product at its start or end, and for a standalone unit its file's name.\n"
+        },
+        "shortName": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A product's name without the product at its start or end. Not there for anything else.\n"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The version the environment declares. A product's version fixes the version of everything in it. Not there for a unit nothing gives a version to: a set, a standalone, and some of the build's own.\n"
+        },
+        "workloads": {
+          "type": "array",
+          "description": "The workloads the unit declares. May be empty.",
+          "items": {
+            "$ref": "#/$defs/workload"
+          }
+        }
+      }
+    },
+    "workload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "name",
+        "found"
+      ],
+      "description": "One workload: what was declared of it, and what was found. A declared workload that is not in the namespace has found false and nothing else about its state.\n",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "Deployment",
+            "StatefulSet",
+            "DaemonSet",
+            "ReplicaSet",
+            "Job",
+            "CronJob",
+            "Pod"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Where the declaration lists the workload's manifest, for example shop-product/shop-web/deployment.yaml. Not there for an orphan.\n"
+        },
+        "project": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The app or bundle inside a product that the workload comes from. Not there for an orphan, or where the unit is itself that project.\n"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The workload's own version, where the agent can tell it."
+        },
+        "found": {
+          "type": "boolean",
+          "description": "Whether the workload is in the namespace."
+        },
+        "createdAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "replicas": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "desired",
+            "ready"
+          ],
+          "description": "For a Deployment, StatefulSet, DaemonSet or ReplicaSet: the pod counts from its status.\n",
+          "properties": {
+            "desired": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many pods are wanted."
+            },
+            "current": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many pods exist, of any revision."
+            },
+            "updated": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many pods are of the revision now wanted."
+            },
+            "ready": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many pods are ready."
+            },
+            "available": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many pods have been ready for long enough to count as available."
+            }
+          }
+        },
+        "settled": {
+          "type": "boolean",
+          "description": "For a Deployment, StatefulSet or DaemonSet: true once its controller has seen the latest change to it and no rollout is under way, as kubectl rollout status would report.\n"
+        },
+        "jobs": {
+          "type": "array",
+          "description": "For a Job, the Job itself as the one entry. For a CronJob, every Job of its that is still in the cluster, however many that is.\n",
+          "items": {
+            "$ref": "#/$defs/job"
+          }
+        },
+        "cronJob": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "For a CronJob, its own schedule and record.",
+          "properties": {
+            "schedule": {
+              "type": "string"
+            },
+            "suspended": {
+              "type": "boolean"
+            },
+            "lastScheduledAt": {
+              "$ref": "#/$defs/timestamp"
+            },
+            "lastSuccessfulAt": {
+              "$ref": "#/$defs/timestamp"
+            }
+          }
+        },
+        "services": {
+          "type": "array",
+          "description": "Each Service in the namespace that selects the workload's pods, with what happened when the agent tried it. The kind of workload does not matter: a Service selects pods by label, whoever owns them. A Service that selects no pod belongs to no workload and is not reported.\n",
+          "items": {
+            "$ref": "#/$defs/service"
+          }
+        },
+        "pods": {
+          "type": "array",
+          "description": "Every pod the workload owns that is in the cluster: serving pods, and for a Job or CronJob the pods its runs have left behind and any running now. For a workload of kind Pod, the pod itself.\n",
+          "items": {
+            "$ref": "#/$defs/pod"
+          }
+        }
+      }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "ports"
+      ],
+      "description": "One Service that selects a workload's pods.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "port",
+              "result"
+            ],
+            "properties": {
+              "port": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              "name": {
+                "type": "string"
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "connected",
+                  "refused",
+                  "timed-out",
+                  "not-tested",
+                  "excluded"
+                ],
+                "description": "What came of opening a TCP connection to the port and closing it again. Nothing is sent, so the application is never asked to do anything. not-tested: no ready pod was behind the Service at the time, which for a Job between runs is as it should be, or the port is not TCP. excluded: the agent's config names the Service as one not to try.\n"
+              }
+            }
+          }
+        }
+      }
+    },
+    "job": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "state"
+      ],
+      "description": "One Job, as its status gives it.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "running",
+            "completed",
+            "failed"
+          ],
+          "description": "completed once the Job's Complete condition holds, failed once its Failed condition holds, and running until one of them does.\n"
+        },
+        "active": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Pods of the Job now running."
+        },
+        "succeeded": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Pods of the Job that completed."
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Pods of the Job that failed. Above zero while the Job is still running means it is running again after a failed attempt.\n"
+        },
+        "startedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "finishedAt": {
+          "$ref": "#/$defs/timestamp"
+        }
+      }
+    },
+    "pod": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "phase",
+        "ready",
+        "restarts"
+      ],
+      "description": "One pod.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "Pending",
+            "Running",
+            "Succeeded",
+            "Failed",
+            "Unknown"
+          ],
+          "description": "The pod's phase, as its status gives it."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why the pod is not running normally, where a container says so: the reason from a waiting or terminated container, for example CrashLoopBackOff, ContainerCreating, ImagePullBackOff or OOMKilled.\n"
+        },
+        "ready": {
+          "type": "boolean",
+          "description": "The pod's Ready condition, which is the result of its readiness probes."
+        },
+        "terminating": {
+          "type": "boolean",
+          "description": "True once the pod has been asked to stop and has not yet gone."
+        },
+        "current": {
+          "type": "boolean",
+          "description": "For a pod of a Deployment, StatefulSet or DaemonSet: whether it is of the revision the workload now wants. False for an old pod still serving during a rollout.\n"
+        },
+        "restarts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Container restarts, summed over the pod's containers."
+        },
+        "lastRestartAt": {
+          "$ref": "#/$defs/timestamp",
+          "description": "When a container of the pod last restarted. Not there if none has."
+        },
+        "lastRestart": {
+          "$ref": "#/$defs/lastRestart"
+        },
+        "createdAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "startedAt": {
+          "$ref": "#/$defs/timestamp",
+          "description": "When the pod was started on its node."
+        },
+        "finishedAt": {
+          "$ref": "#/$defs/timestamp",
+          "description": "For a pod of a Job, when it completed or failed."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The version the pod runs, where the agent can tell it. It differs between the pods of one workload while a rollout is under way.\n"
+        },
+        "job": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name of the Job the pod belongs to, for a pod of a Job or CronJob."
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "What the pod asks for, may use at most, and is using.",
+          "properties": {
+            "cpu": {
+              "$ref": "#/$defs/resource",
+              "description": "In millicores."
+            },
+            "memory": {
+              "$ref": "#/$defs/resource",
+              "description": "In bytes."
+            },
+            "disk": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "In bytes. Request and limit are the pod's ephemeral storage. Use is not collected in this version.\n",
+              "properties": {
+                "request": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "volume": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The size asked for by the pod's volume claims, summed."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "lastRestart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "container",
+        "exitCode"
+      ],
+      "description": "How the run before a pod's most recent restart ended, as the status of the container that restarted last gives it. Not there if no container has restarted. Kubernetes keeps this for the last restart only.\n",
+      "properties": {
+        "container": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The container that restarted."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why it ended, for example OOMKilled, Error or Completed."
+        },
+        "exitCode": {
+          "type": "integer",
+          "description": "The exit code of the run that ended."
+        },
+        "signal": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The signal that ended it, where one did."
+        },
+        "startedAt": {
+          "$ref": "#/$defs/timestamp",
+          "description": "When the run that ended had started."
+        },
+        "finishedAt": {
+          "$ref": "#/$defs/timestamp",
+          "description": "When it ended."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "The container's termination message. Sent only where the agent is set to send it and the container left one.\n"
+        }
+      }
+    },
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One resource of a pod, summed over its containers. A key is left out where the pod sets none, or where use could not be read.\n",
+      "properties": {
+        "request": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "use": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Current use, from the metrics api."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kaptain.org/schemas/dashboard-kaptain-api/overview/1.3",
+  "title": "Kaptain Dashboard Overview v1.3",
+  "description": "The dashboard api's answer to \"what is there to show\": pipelines with their worst status, environments, priority rules and the span of history, as of one moment.\n",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "at",
+    "history",
+    "strategy",
+    "strategies",
+    "statuses",
+    "environments",
+    "pipelines"
+  ],
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "pattern": "^kaptain\\.org/dashboard-overview/[0-9]+\\.[0-9]+$"
+    },
+    "at": {
+      "$ref": "#/$defs/timestamp",
+      "description": "The moment this describes. The api's own clock if none was asked for."
+    },
+    "history": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "latest"
+      ],
+      "description": "The span a reader can look back over.",
+      "properties": {
+        "earliest": {
+          "$ref": "#/$defs/timestamp",
+          "description": "The oldest moment any environment still has data for. Not there if none has reported."
+        },
+        "latest": {
+          "$ref": "#/$defs/timestamp",
+          "description": "Now, by the api's clock."
+        }
+      }
+    },
+    "strategy": {
+      "$ref": "#/$defs/id",
+      "description": "The priority rule the statuses below were worked out under: the one asked for, or the default. It matters because the rule orders the bands, and so decides which status is the worst.\n"
+    },
+    "strategies": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The priority rules a reader can choose between.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "displayName"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "default": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "statuses": {
+      "type": "array",
+      "description": "Every status and the band it falls in, worst first, for the key.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "band"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/status"
+          },
+          "band": {
+            "$ref": "#/$defs/id"
+          }
+        }
+      }
+    },
+    "environments": {
+      "type": "array",
+      "description": "Every expected environment, in the order the config lists them.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "displayName",
+          "cluster",
+          "state"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/environmentName"
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The name to show. The environment's own name if the config gives none."
+          },
+          "cluster": {
+            "type": "string"
+          },
+          "clusterParent": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What the cluster is within, if the config says. Not there otherwise."
+          },
+          "state": {
+            "$ref": "#/$defs/environmentState"
+          },
+          "version": {
+            "type": "string",
+            "description": "The version of the environment's declaration deployed at the moment shown."
+          },
+          "deploying": {
+            "type": "boolean",
+            "description": "True while a deploy is under way in the environment."
+          },
+          "lastReportAt": {
+            "$ref": "#/$defs/timestamp",
+            "description": "When the environment last reported, as of the moment shown."
+          }
+        }
+      }
+    },
+    "pipelines": {
+      "type": "array",
+      "description": "One tab each, in order: the configured pipelines, then the one the api supplies for environments no pipeline lists, if there are any.\n",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "displayName",
+          "ordered",
+          "environments",
+          "worstStatus",
+          "workloads"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "ordered": {
+            "type": "boolean",
+            "description": "False for the tab of unassigned environments. They have no order, so nothing there is skipped or has an upgrade waiting, and every column counts the same.\n"
+          },
+          "environments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/environmentName"
+            }
+          },
+          "worstStatus": {
+            "$ref": "#/$defs/status",
+            "description": "The worst status of any cell on the tab, for the dot on it. An environment that is out of date has no cells, so it does not show here: its state under environments says so.\n"
+          },
+          "workloads": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many workloads the tab's environments declare between them."
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "An RFC 3339 time, in UTC."
+    },
+    "environmentName": {
+      "type": "string",
+      "pattern": "^run-[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "orphan",
+        "missing",
+        "down",
+        "not-reachable",
+        "unsettled",
+        "environment-skipped",
+        "upgrade-available",
+        "healthy"
+      ]
+    },
+    "environmentState": {
+      "type": "string",
+      "enum": [
+        "reporting",
+        "out-of-date",
+        "no-data"
+      ],
+      "description": "reporting: reports are arriving. out-of-date: it was reporting and has stopped, so nothing it last said can be relied on. no-data: it has never reported, or had not at the moment shown. For a past moment the state is the one that held then: an environment is out of date for exactly the stretches in which its reports had stopped.\n"
+    }
+  }
+}
