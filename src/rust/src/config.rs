@@ -29,6 +29,8 @@ pub struct Config {
     pub retention_days: u64,
     /// Services never to open a connection to, by name.
     pub do_not_probe: Vec<String>,
+    /// Whether a restarted container's termination message goes in the report.
+    pub record_termination_message_on_restart: bool,
     /// An extra certificate authority to trust for the api, as PEM.
     pub api_ca_pem: Option<Vec<u8>>,
     /// The agent's own version, for the report.
@@ -77,6 +79,13 @@ impl Config {
             .map(str::to_string)
             .collect();
 
+        let record_file = config_dir.join("record-termination-message-on-restart");
+        let record_termination_message_on_restart = match read_trimmed(&record_file)?.as_str() {
+            "true" => true,
+            "false" => false,
+            other => bail!("{} must hold true or false, and holds: {other}", record_file.display()),
+        };
+
         let token = read_trimmed(&secret_dir.join("token"))?;
         if token.is_empty() {
             bail!("the token in {} is empty", secret_dir.join("token").display());
@@ -119,6 +128,7 @@ impl Config {
             sample_period_seconds,
             retention_days,
             do_not_probe,
+            record_termination_message_on_restart,
             api_ca_pem,
             version: env_or("DASHBOARD_AGENT_VERSION", "unknown"),
             pod_name: std::env::var("HOSTNAME").ok().filter(|name| !name.is_empty()),
