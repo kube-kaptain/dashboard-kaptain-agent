@@ -42,4 +42,4 @@ user-data:
   rust-musl-cross-build:
     # The builder that already holds the agent's dependencies, so the build
     # needs no network.
-    builderImage: ghcr.io/kube-kaptain/dashboard/dashboard-kaptain-rust-musl-cross-with-deps:1.1@sha256:19fb53e14cca1e7775a8018d2afef3bb3b64501d4ed3dff69c3572c6aac239db
+    builderImage: ghcr.io/kube-kaptain/dashboard/dashboard-kaptain-rust-musl-cross-with-deps:1.3@sha256:f07ca4866ce2ebe6203caf1f7a725963bac7ecf33173621488243729e2d68d54
