@@ -11,13 +11,16 @@
 #
 # Pulls that image for the version declared in
 # src/schemas/dashboard-kaptain-api/version, takes the four schemas out of it,
-# and copies them into src/schemas/dashboard-kaptain-api/. The files already
-# have the version in their names, so they are copied as they are. The image
-# is never run: its files are taken from a container that is made and never
-# started.
+# removes whatever is in src/schemas/dashboard-kaptain-api/ but the version
+# file, and copies them in. So to move to another version, change the version
+# file and run this. The files already have the version in their names, so
+# they are copied as they are. The image is never run: its files are taken
+# from a container that is made and never started.
 #
-# Verifies with git that the committed schemas match the release exactly.
-# Locally a difference is a warning. On a build server it fails the build.
+# Verifies with git that the schemas added match the release exactly, and
+# fails if they do not, on this machine and on a build server alike. Added
+# is enough, committed or not. A build server adds nothing, so there any
+# difference fails.
 #
 # This is the agent's copy of how buildon-github-actions gets the schemas it
 # is written to. The agent writes only the report. The version here says
@@ -26,7 +29,6 @@
 #
 # Inputs (environment variables):
 #   IMAGE_BUILD_COMMAND - podman or docker (default: podman)
-#   BUILD_MODE          - local, or anything else for a build server (default: local)
 #   OUTPUT_SUB_PATH     - Build output directory (default: kaptain-out)
 #
 set -euo pipefail
@@ -78,18 +80,13 @@ for expected_schema in "${EXPECTED_SCHEMAS[@]}"; do
 done
 echo "Schema files extracted to ${STAGING_DIR}"
 
-# A schema of another version left here would not be this version's, and
-# would not be noticed. Only the four wanted may be here beside the version.
-for present in "${SCHEMAS_DIR}"/spec-dashboard-kaptain-api*.json; do
+# Remove everything here but the version file, so that once the schemas are
+# copied in, only this version's are left
+for present in "${SCHEMAS_DIR}"/*; do
   [[ -f "${present}" ]] || continue
-  wanted=false
-  for expected_schema in "${EXPECTED_SCHEMAS[@]}"; do
-    [[ "$(basename "${present}")" == "${expected_schema}" ]] && wanted=true
-  done
-  if [[ "${wanted}" != "true" ]]; then
-    echo "ERROR: ${present} is not a schema of version ${SCHEMA_VERSION}: remove it" >&2
-    exit 1
-  fi
+  [[ "${present}" == "${VERSION_FILE}" ]] && continue
+  rm -f "${present}"
+  echo "Removed: $(basename "${present}")"
 done
 
 for expected_schema in "${EXPECTED_SCHEMAS[@]}"; do
@@ -97,17 +94,22 @@ for expected_schema in "${EXPECTED_SCHEMAS[@]}"; do
   echo "Installed: ${expected_schema}"
 done
 
-# Enforce: committed schemas must match the release. A schema that has never
-# been committed is drift too, and git diff alone says nothing of an
-# untracked file.
-drifted=$(git status --porcelain -- "${SCHEMAS_DIR}/")
-if [[ -z "${drifted}" ]]; then
-  echo "Dashboard api schemas are up to date with release ${SCHEMA_VERSION}"
-elif [[ "${BUILD_MODE:-local}" == "local" ]]; then
-  echo "WARNING: Schema drift detected: committed dashboard api schemas do not match release ${SCHEMA_VERSION}" >&2
-  echo "${drifted}"
-else
-  echo "ERROR: Schema drift detected: committed dashboard api schemas do not match release ${SCHEMA_VERSION}" >&2
-  echo "${drifted}"
+# Enforce: what git has added here must be the release exactly. The second
+# column of git's short status is what differs between the folder and what
+# is added: a file changed, removed or new, and not added. Anything there
+# fails. What is added and not yet committed passes, so a move to a new
+# version passes once its files are added, with a warning to commit them.
+not_added=$(git status --porcelain -- "${SCHEMAS_DIR}/" | awk 'substr($0, 2, 1) != " "')
+if [[ -n "${not_added}" ]]; then
+  echo "ERROR: Schema drift detected: the dashboard api schemas git has added do not match release ${SCHEMA_VERSION}" >&2
+  echo "${not_added}" >&2
+  echo "If this is a move to version ${SCHEMA_VERSION}, add these with git and run again" >&2
   exit 1
+fi
+staged=$(git diff --cached --name-status --no-renames -- "${SCHEMAS_DIR}/")
+if [[ -n "${staged}" ]]; then
+  echo "WARNING: The schemas for release ${SCHEMA_VERSION} are in place and staged, but not committed. Commit them before you push." >&2
+  echo "${staged}" >&2
+else
+  echo "Dashboard api schemas are up to date with release ${SCHEMA_VERSION}"
 fi
