@@ -238,8 +238,9 @@ pub struct Resource {
     pub in_use: Option<u64>,
 }
 
-/// A pod's disk, in bytes: its ephemeral storage, and what its volume
-/// claims ask for.
+/// A pod's disk, in bytes: its ephemeral storage, what its volume claims ask
+/// for, and what is used of each. Use is what the pod's node says, and is
+/// left out where the node could not be asked.
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Disk {
@@ -247,6 +248,10 @@ pub struct Disk {
     pub request: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<u64>,
+    #[serde(rename = "use", skip_serializing_if = "Option::is_none")]
+    pub in_use: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub volume: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volume_use: Option<u64>,
 }

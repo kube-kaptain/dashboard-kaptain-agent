@@ -2,6 +2,7 @@
 //! report describes one moment.
 
 use crate::declared;
+use crate::kubelet::{DiskUse, Kubelets};
 use crate::quantity;
 use anyhow::{Context, Result};
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, ReplicaSet, StatefulSet};
@@ -35,6 +36,11 @@ pub struct Cluster {
     pub volume_claims: Vec<PersistentVolumeClaim>,
     /// By pod name. Empty where the cluster has no metrics api.
     pub usage: BTreeMap<String, Usage>,
+    /// What each pod has on disk, by pod name, as its node said. A pod whose
+    /// node could not be asked is not here.
+    pub disk: BTreeMap<String, DiskUse>,
+    /// Anything about asking the nodes that is worth saying.
+    pub disk_notes: Vec<String>,
     /// The declaration's index, as the text of content-data.yaml. Not there
     /// if the namespace has none.
     pub content_index: Option<String>,
@@ -113,9 +119,15 @@ async fn replica_sets(client: &Client, namespace: &str) -> Result<Vec<ReplicaSet
 
 /// Read the namespace. A failure to read anything the report is built from
 /// fails the whole read, so that a report is never quietly partial. The
-/// metrics api and the ConfigMaps are the exceptions: a cluster may have
-/// no metrics, and a ConfigMap that is not there is itself something to say.
-pub async fn read(client: &Client, namespace: &str, kept: &mut DeclarationKept) -> Result<Cluster> {
+/// metrics api, the nodes and the ConfigMaps are the exceptions: a cluster
+/// may have no metrics, a node may not answer, and a ConfigMap that is not
+/// there is itself something to say.
+pub async fn read(
+    client: &Client,
+    namespace: &str,
+    kept: &mut DeclarationKept,
+    kubelets: &mut Option<Kubelets>,
+) -> Result<Cluster> {
     let config_maps: Api<ConfigMap> = Api::namespaced(client.clone(), namespace);
 
     let (content_index, content_parts, declaration_note) = read_declaration(&config_maps, kept).await?;
@@ -127,6 +139,13 @@ pub async fn read(client: &Client, namespace: &str, kept: &mut DeclarationKept) 
         .with_context(|| format!("could not read ConfigMap {deploy_state_name}"))?
         .and_then(|config_map| config_map.data);
 
+    // The pods first: they say which nodes to ask for disk use.
+    let pods: Vec<Pod> = list(client, namespace).await?;
+    let (disk, disk_notes) = match kubelets {
+        Some(kubelets) => kubelets.read(&pods, namespace).await,
+        None => (BTreeMap::new(), Vec::new()),
+    };
+
     Ok(Cluster {
         deployments: list(client, namespace).await?,
         stateful_sets: list(client, namespace).await?,
@@ -134,11 +153,13 @@ pub async fn read(client: &Client, namespace: &str, kept: &mut DeclarationKept) 
         replica_sets: replica_sets(client, namespace).await?,
         jobs: list(client, namespace).await?,
         cron_jobs: list(client, namespace).await?,
-        pods: list(client, namespace).await?,
+        pods,
         services: list(client, namespace).await?,
         network_policies: list(client, namespace).await?,
         volume_claims: list(client, namespace).await?,
         usage: read_usage(client, namespace).await,
+        disk,
+        disk_notes,
         content_index,
         content_parts,
         declaration_note,

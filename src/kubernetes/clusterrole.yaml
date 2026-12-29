@@ -1,0 +1,25 @@
+# The one thing the agent may read outside its own namespace: the stats each
+# node keeps, which is where disk use is. A node's stats cover every pod on
+# it, of every namespace, so this lets the agent see what those pods are
+# called and what they use. This `nodes/stats` permission is as tight as is
+# possible from a least privilege POV.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ${Environment}.${ProjectName}
+  labels:
+    app: ${ProjectName}
+    app.kubernetes.io/name: ${ProjectName}
+    app.kubernetes.io/version: "${Version}"
+    app.kubernetes.io/managed-by: Kaptain
+    kaptain.org/environment: ${Environment}
+    kaptain.org/project-name: ${ProjectName}
+    kaptain.org/version: "${Version}"
+    kaptain.org/owner: kube-kaptain
+  annotations:
+    kaptain.org/source-repository: kube-kaptain/dashboard-kaptain-agent
+    kaptain.org/generated-by: Hand-authored
+rules:
+  - apiGroups: [""]
+    resources: ["nodes/stats"]
+    verbs: ["get"]

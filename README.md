@@ -39,3 +39,19 @@ Notes:
 
 * ApiUrl typically does not include the path but must include the protocol.
 * Services in `DoNotProbe` are separated by commas or spaces.
+
+
+## Disk Use
+
+Disk use is not in the cluster's api. Each node's kubelet has it, so the agent
+asks every node that one of its pods is on, as its own service account.
+
+That takes the one permission the agent has outside its namespace: `get` on
+`nodes/stats`, in a ClusterRole and ClusterRoleBinding both named
+`<environment>.dashboard-kaptain-agent`. A node's stats cover every pod on it,
+so the agent can see the names and use of pods in other namespaces.
+
+Each kubelet's certificate is checked against the cluster's own authority, and
+that cannot be turned off. Where a node refuses, does not answer, or has a
+certificate the cluster did not sign, the agent says so once in its log and
+reports without disk use for that node's pods.

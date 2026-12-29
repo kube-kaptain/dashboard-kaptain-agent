@@ -710,15 +710,22 @@ fn pod_resources(pod: &Pod, cluster: &Cluster, pod_name: &str) -> Option<report:
         limit: total(true, "memory", quantity::bytes),
         in_use: usage.map(|usage| usage.memory_bytes),
     };
+    let on_disk = cluster.disk.get(pod_name);
     let disk = report::Disk {
         request: total(false, "ephemeral-storage", quantity::bytes),
         limit: total(true, "ephemeral-storage", quantity::bytes),
+        in_use: on_disk.and_then(|on_disk| on_disk.ephemeral),
         volume,
+        volume_use: on_disk.and_then(|on_disk| on_disk.volumes),
     };
 
     let some_cpu = cpu.request.is_some() || cpu.limit.is_some() || cpu.in_use.is_some();
     let some_memory = memory.request.is_some() || memory.limit.is_some() || memory.in_use.is_some();
-    let some_disk = disk.request.is_some() || disk.limit.is_some() || disk.volume.is_some();
+    let some_disk = disk.request.is_some()
+        || disk.limit.is_some()
+        || disk.in_use.is_some()
+        || disk.volume.is_some()
+        || disk.volume_use.is_some();
     if !(some_cpu || some_memory || some_disk) {
         return None;
     }
@@ -1042,6 +1049,25 @@ mod tests {
             )]
             .into_iter()
             .collect(),
+            disk: [
+                (
+                    "shop-web-new-x2k8q".to_string(),
+                    crate::kubelet::DiskUse {
+                        ephemeral: Some(31_457_280),
+                        volumes: None,
+                    },
+                ),
+                (
+                    "shop-web-old-m4t7z".to_string(),
+                    crate::kubelet::DiskUse {
+                        ephemeral: Some(5_242_880),
+                        volumes: None,
+                    },
+                ),
+            ]
+            .into_iter()
+            .collect(),
+            disk_notes: vec![],
             content_index: Some(content_index.to_string()),
             content_parts: vec![content_part.to_string()],
             declaration_note: None,
@@ -1144,6 +1170,40 @@ mod tests {
             println!("REPORT-JSON-END");
             panic!("the report built is not the one kept in fixtures/report/full.json: it is printed above");
         }
+    }
+
+    #[tokio::test]
+    async fn what_a_pods_node_says_it_has_on_disk_is_reported() {
+        let mut cluster = cluster();
+        cluster.disk.insert(
+            "shop-web-new-x2k8q".to_string(),
+            crate::kubelet::DiskUse {
+                ephemeral: Some(31_457_280),
+                volumes: Some(4_294_967_296),
+            },
+        );
+        // Its node could not be asked.
+        cluster.disk.remove("shop-web-old-m4t7z");
+        let report = report(&cluster, &config(), "2026-12-10T09:30:00Z".to_string())
+            .await
+            .unwrap();
+        let disk_of = |name: &str| {
+            report
+                .units
+                .iter()
+                .flat_map(|unit| unit.workloads.iter())
+                .flat_map(|workload| workload.pods.iter())
+                .find(|pod| pod.name == name)
+                .and_then(|pod| pod.resources.as_ref())
+                .and_then(|resources| resources.disk.as_ref())
+                .map(|disk| (disk.request, disk.in_use, disk.volume_use))
+        };
+        assert_eq!(
+            disk_of("shop-web-new-x2k8q"),
+            Some((Some(104_857_600), Some(31_457_280), Some(4_294_967_296)))
+        );
+        // What it asks for is still said. Only use is left out.
+        assert_eq!(disk_of("shop-web-old-m4t7z"), Some((Some(104_857_600), None, None)));
     }
 
     #[tokio::test]

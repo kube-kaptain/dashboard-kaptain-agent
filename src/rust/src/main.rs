@@ -10,6 +10,7 @@ mod cluster;
 mod config;
 mod declared;
 mod health;
+mod kubelet;
 mod labels;
 mod policy;
 mod probe;
@@ -92,7 +93,13 @@ async fn run(config: config::Config) -> Result<()> {
     // What has been read of the declaration is kept between readings: a
     // part of it never changes, so each is read once.
     let mut kept = cluster::DeclarationKept::default();
-    let first = cluster::read(&client, &config.namespace, &mut kept)
+    // Disk use comes from each pod's own node, asked as the agent's service
+    // account. Outside a pod there is none to ask as.
+    let mut kubelets = kubelet::Kubelets::new(&config.namespace, &config.version);
+    if kubelets.is_none() {
+        say("no service account here to ask the nodes as: disk use is left out");
+    }
+    let first = cluster::read(&client, &config.namespace, &mut kept, &mut kubelets)
         .await
         .context("could not read the namespace")?;
     let closed = policy::closed_to_agent(&first, &config);
@@ -136,7 +143,7 @@ async fn run(config: config::Config) -> Result<()> {
         // The first round reports what the startup check already read.
         let read = match earlier.take() {
             Some(cluster) => Ok(cluster),
-            None => cluster::read(&client, &config.namespace, &mut kept).await,
+            None => cluster::read(&client, &config.namespace, &mut kept, &mut kubelets).await,
         };
         let cluster = match read {
             Ok(cluster) => cluster,
@@ -151,6 +158,9 @@ async fn run(config: config::Config) -> Result<()> {
             }
         };
         if let Some(note) = &cluster.declaration_note {
+            say(note);
+        }
+        for note in &cluster.disk_notes {
             say(note);
         }
 

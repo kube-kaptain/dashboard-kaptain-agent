@@ -1,0 +1,52 @@
+{
+  "node": {
+    "nodeName": "node-a",
+    "startTime": "2026-11-20T08:00:00Z",
+    "fs": { "time": "2026-12-10T09:29:50Z", "availableBytes": 60000000000, "capacityBytes": 85000000000, "usedBytes": 25000000000 }
+  },
+  "pods": [
+    {
+      "podRef": { "name": "shop-search-0", "namespace": "run-shop-test", "uid": "0d1c2b3a-0000-4000-8000-000000000001" },
+      "startTime": "2026-11-28T10:12:00Z",
+      "containers": [
+        {
+          "name": "shop-search",
+          "rootfs": { "time": "2026-12-10T09:29:50Z", "usedBytes": 1048576 },
+          "logs": { "time": "2026-12-10T09:29:50Z", "usedBytes": 1048576 }
+        }
+      ],
+      "ephemeral-storage": { "time": "2026-12-10T09:29:50Z", "availableBytes": 60000000000, "capacityBytes": 85000000000, "usedBytes": 2097152 },
+      "volume": [
+        {
+          "time": "2026-12-10T09:29:10Z", "name": "data", "usedBytes": 4294967296, "capacityBytes": 10737418240,
+          "pvcRef": { "name": "data-shop-search-0", "namespace": "run-shop-test" }
+        },
+        {
+          "time": "2026-12-10T09:29:10Z", "name": "scratch", "usedBytes": 1048576, "capacityBytes": 1073741824,
+          "pvcRef": { "name": "scratch-shop-search-0", "namespace": "run-shop-test" }
+        },
+        { "time": "2026-12-10T09:29:10Z", "name": "config", "usedBytes": 8192, "capacityBytes": 85000000000 }
+      ]
+    },
+    {
+      "podRef": { "name": "shop-web-new-x2k8q", "namespace": "run-shop-test", "uid": "0d1c2b3a-0000-4000-8000-000000000002" },
+      "startTime": "2026-12-09T14:05:03Z",
+      "ephemeral-storage": { "time": "2026-12-10T09:29:50Z", "usedBytes": 31457280 },
+      "volume": [
+        { "time": "2026-12-10T09:29:10Z", "name": "kube-api-access-7xk2p", "usedBytes": 12288, "capacityBytes": 268435456 }
+      ]
+    },
+    {
+      "podRef": { "name": "shop-unmeasured-0", "namespace": "run-shop-test", "uid": "0d1c2b3a-0000-4000-8000-000000000003" },
+      "startTime": "2026-12-10T09:29:40Z",
+      "volume": [
+        { "name": "data", "pvcRef": { "name": "data-shop-unmeasured-0", "namespace": "run-shop-test" } }
+      ]
+    },
+    {
+      "podRef": { "name": "coredns-5d78c9869d-abcde", "namespace": "kube-system", "uid": "0d1c2b3a-0000-4000-8000-000000000004" },
+      "startTime": "2026-11-20T08:01:00Z",
+      "ephemeral-storage": { "time": "2026-12-10T09:29:50Z", "usedBytes": 524288 }
+    }
+  ]
+}
