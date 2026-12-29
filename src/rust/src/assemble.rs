@@ -884,6 +884,7 @@ mod tests {
             do_not_probe: vec!["shop-web".to_string()],
             record_termination_message_on_restart: true,
             api_ca_pem: None,
+            worker_threads: 1,
             version: "1.1".to_string(),
             pod_name: None,
             health_port: 8080,

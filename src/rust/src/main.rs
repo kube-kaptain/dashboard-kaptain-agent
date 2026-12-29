@@ -29,25 +29,43 @@ fn say(message: &str) {
     println!("{} {message}", now());
 }
 
-#[tokio::main]
-async fn main() {
-    if let Err(error) = run().await {
+fn main() {
+    if let Err(error) = start() {
         // The whole chain of causes, on one line
         say(&format!("STOPPED: {error:#}"));
         std::process::exit(1);
     }
 }
 
-async fn run() -> Result<()> {
+/// Read the configuration, then run on as many threads as it asks for. The
+/// agent waits far more than it works, so one thread does everything in
+/// turn, and more would mostly stand idle.
+fn start() -> Result<()> {
+    let config = config::Config::load().context("the agent's configuration is not usable")?;
+    let mut runtime = if config.worker_threads == 1 {
+        tokio::runtime::Builder::new_current_thread()
+    } else {
+        let mut several = tokio::runtime::Builder::new_multi_thread();
+        several.worker_threads(config.worker_threads);
+        several
+    };
+    let runtime = runtime.enable_all().build().context("could not start the agent's threads")?;
+    runtime.block_on(run(config))
+}
+
+async fn run(config: config::Config) -> Result<()> {
     // One crypto provider for everything that speaks TLS.
     rustls::crypto::ring::default_provider()
         .install_default()
         .map_err(|_| anyhow::anyhow!("a crypto provider was already installed"))?;
 
-    let config = config::Config::load().context("the agent's configuration is not usable")?;
     say(&format!(
-        "dashboard-kaptain-agent {} in {}, reporting every {}s",
-        config.version, config.namespace, config.sample_period_seconds
+        "dashboard-kaptain-agent {} in {}, reporting every {}s, on {} thread{}",
+        config.version,
+        config.namespace,
+        config.sample_period_seconds,
+        config.worker_threads,
+        if config.worker_threads == 1 { "" } else { "s" }
     ));
 
     let health = health::Health::new(config.sample_period_seconds);

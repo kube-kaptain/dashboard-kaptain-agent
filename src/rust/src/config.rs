@@ -33,6 +33,8 @@ pub struct Config {
     pub record_termination_message_on_restart: bool,
     /// An extra certificate authority to trust for the api, as PEM.
     pub api_ca_pem: Option<Vec<u8>>,
+    /// How many threads the agent does its work on.
+    pub worker_threads: usize,
     /// The agent's own version, for the report.
     pub version: String,
     /// The agent's own pod, so that it can find its labels and address.
@@ -86,6 +88,11 @@ impl Config {
             other => bail!("{} must hold true or false, and holds: {other}", record_file.display()),
         };
 
+        let worker_threads = read_number(&config_dir.join("worker-threads"))? as usize;
+        if worker_threads == 0 {
+            bail!("worker-threads must be at least 1");
+        }
+
         let token = read_trimmed(&secret_dir.join("token"))?;
         if token.is_empty() {
             bail!("the token in {} is empty", secret_dir.join("token").display());
@@ -130,6 +137,7 @@ impl Config {
             do_not_probe,
             record_termination_message_on_restart,
             api_ca_pem,
+            worker_threads,
             version: env_or("DASHBOARD_AGENT_VERSION", "unknown"),
             pod_name: std::env::var("HOSTNAME").ok().filter(|name| !name.is_empty()),
             health_port: 8080,

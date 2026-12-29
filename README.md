@@ -29,6 +29,7 @@ the plain word `none` in the secret.
 | `DashboardKaptainAgent/DoNotProbe`                            | `none`                   | Services never to connect to, by name               |
 | `DashboardKaptainAgent/RecordTerminationMessageOnRestart`     | `true`                   | Whether a restart's termination message is reported |
 | `DashboardKaptainAgent/ApiCaPem`                              | `none`                   | An extra certificate authority to trust for the api |
+| `DashboardKaptainAgent/WorkerThreads`                         | `1`                      | How many threads the agent works on                 |
 | `DashboardKaptainAgent/CpuRequest`                            | `10m`                    | CPU requested                                       |
 | `DashboardKaptainAgent/Memory`                                | `50Mi`                   | Memory requested, and the limit                     |
 | `DashboardKaptainAgent/EphemeralStorage`                      | `60Mi`                   | Scratch disk requested, and the limit               |
