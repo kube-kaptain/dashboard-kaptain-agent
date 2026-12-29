@@ -30,7 +30,7 @@ the plain word `none` in the secret.
 | `DashboardKaptainAgent/RecordTerminationMessageOnRestart`     | `true`                   | Whether a restart's termination message is reported |
 | `DashboardKaptainAgent/ApiCaPem`                              | `none`                   | An extra certificate authority to trust for the api |
 | `DashboardKaptainAgent/CpuRequest`                            | `10m`                    | CPU requested                                       |
-| `DashboardKaptainAgent/Memory`                                | `40Mi`                   | Memory requested, and the limit                     |
+| `DashboardKaptainAgent/Memory`                                | `50Mi`                   | Memory requested, and the limit                     |
 | `DashboardKaptainAgent/EphemeralStorage`                      | `60Mi`                   | Scratch disk requested, and the limit               |
 | `DashboardKaptainAgent/EnvironmentDockerRegistryAndNamespace` | `ghcr.io/kube-kaptain`   | Where the image is pulled from                      |
 
