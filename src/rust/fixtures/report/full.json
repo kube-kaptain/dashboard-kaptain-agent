@@ -1,5 +1,5 @@
 {
-  "apiVersion": "kaptain.org/dashboard-report/1.3",
+  "apiVersion": "kaptain.org/dashboard-report/1.4",
   "environment": {
     "name": "run-shop-test",
     "kind": "environment",

@@ -8,7 +8,7 @@ use serde::Serialize;
 
 /// The schema version these types are written to. The build holds it to the
 /// one in src/schemas/dashboard-kaptain-api/version.
-pub const API_VERSION: &str = "kaptain.org/dashboard-report/1.3";
+pub const API_VERSION: &str = "kaptain.org/dashboard-report/1.4";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
