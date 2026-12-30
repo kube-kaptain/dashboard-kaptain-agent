@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2025-2026 Kaptain contributors (Fred Cooke)
+#
+# The agent, in its image, reads a namespace and reports it: what the
+# environment declares, found or not, what is there that nothing declares,
+# each pod with what it asks for and what it uses. The report is one the
+# spec accepts, goes with the agent's token, and goes again every period.
+# shellcheck source=src/integration/lib/checks.bash
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/checks.bash"
+
+all_up
+rounds 2
+
+echo "== that it runs"
+check "it is ready once it has read the namespace" "$(probe readiness)" "200"
+check "and alive" "$(probe liveness)" "200"
+check "it says what it is, where, and how often it reports" "$(agent_log | head -1 | cut -d' ' -f2-)" "dashboard-kaptain-agent under-check in ${NAMESPACE}, reporting every ${SAMPLE_PERIOD_SECONDS}s, on 1 thread"
+check "and where its reports go" "$(agent_log | sed -n '2p' | cut -d' ' -f2-)" "reports go to http://127.0.0.1:8443/api/v1/ingest/environments/${NAMESPACE}/reports"
+check "each round says what was reported" "$(agent_log | grep 'reported:' | cut -d' ' -f2- | sort -u)" "reported: 3 declared (2 missing), 4 not declared"
+check "every report went with the agent's token, and no edge key" "$(grep '^POST' "${OUT}/requests.log" | sed 's/.*\(token=[a-z]* edge-key=[^ ]*\) -> \([0-9]*\).*/\1 \2/' | sort -u)" "token=right edge-key=none 200"
+
+echo "== what it reports"
+valid_report
+check "the environment, with the version its content data says" "$(jq -r '.environment | [.name, .kind, .version] | join(" ")' "${REPORT}")" "${NAMESPACE} environment 1.8.0"
+check "itself: its version, its period, and the history to keep" "$(jq -r '.agent | [.version, (.samplePeriodSeconds|tostring), (.retentionDays|tostring)] | join(" ")' "${REPORT}")" "under-check ${SAMPLE_PERIOD_SECONDS} 21"
+check "it says the version of report it is" "$(jq -r .apiVersion "${REPORT}")" "kaptain.org/dashboard-report/${SPEC_VERSION}"
+check "what is declared: the product and its three workloads, found or not" "$(jq -r '.units[] | .kind + " " + .name + ": " + ([.workloads[] | .name + " " + (.found|tostring)] | join(", "))' "${REPORT}")" "product shop-product: shop-report false, shop-web true, shop-worker false"
+check "a declared workload that is there has its pods" "$(jq -r '[.units[].workloads[] | select(.name=="shop-web") | .pods[].name] | join(",")' "${REPORT}")" "shop-web-0000000002-p0,shop-web-0000000002-p1"
+check "what nothing declares: the Deployments, and the ReplicaSet nothing owns" "$(jq -r '[.orphans[] | .kind + " " + .name] | join(", ")' "${REPORT}")" "Deployment app-0, Deployment app-1, Deployment app-2, ReplicaSet by-hand"
+check "that ReplicaSet with what it wants and has" "$(jq -r '.orphans[] | select(.name=="by-hand") | .replicas | "wants " + (.desired|tostring) + ", " + (.ready|tostring) + " ready"' "${REPORT}")" "wants 3, 2 ready"
+check "a Deployment's own ReplicaSets are not reported as anything" "$(grep -c '0000000001' "${REPORT}")" "0"
+check "every pod is of its workload's live revision" "$(pods '.current | tostring' | sort | uniq -c | tr -s ' ' | sed 's/^ //')" "8 true"
+check "a pod says what it asks for" "$(pods 'select(.name=="app-2-0000000002-p1") | .resources | [.cpu.request, .memory.request, .memory.limit] | map(tostring) | join(" ")')" "250 250000000 500000000"
+check "and what it uses, from the metrics api" "$(pods 'select(.name=="app-2-0000000002-p1") | .resources | [.cpu.use, .memory.use] | map(tostring) | join(" ")')" "131 203000000"
+check "with no service account to ask the nodes as, no pod has disk use" "$(pods 'select(.resources.disk.use != null) | .name' | wc -l | tr -d ' ')" "0"
+check "and it says so, once" "$(agent_log | grep -c 'no service account here to ask the nodes as: disk use is left out')" "1"
+figure "a report of $(wc -c < "${REPORT}" | tr -d ' ') bytes, $(reported) taken"
+
+echo "== with an edge key"
+EDGE_KEY="a-key-only-for-this-check"
+agent_up
+more_rounds 2
+check "the key goes with each report, in its own header" "$(grep '^POST' "${OUT}/requests.log" | tail -1 | sed 's/.*\(token=[a-z]* edge-key=[^ ]*\) -> \([0-9]*\).*/\1 \2/')" "token=right edge-key=a-key-only-for-this-check 200"
+
+echo "== with a token the api does not know"
+TOKEN="ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+taken="$(reported)"
+agent_up
+sleep $((SAMPLE_PERIOD_SECONDS * 3))
+check "its reports are refused" "$(grep '^POST' "${OUT}/requests.log" | tail -1 | sed 's/.*\(token=[a-z]*\) .* -> \([0-9]*\).*/\1 \2/')" "token=wrong 418"
+check "and none is taken" "$(reported)" "${taken}"
+check "it says it could not report, and goes on trying" "$([[ "$(agent_log | grep -c 'could not report, will try again')" -ge 2 ]] && echo goes-on)" "goes-on"
+check "and stays alive" "$(probe liveness)" "200"
+figure "refused, it says: $(agent_log | grep 'could not report' | head -1 | cut -d' ' -f2- | cut -c1-160)"
+
+finish

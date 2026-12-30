@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2025-2026 Kaptain contributors (Fred Cooke)
+#
+# A kubelet that is not as hoped. One whose certificate names only its
+# address is still read. One whose certificate the cluster did not sign is
+# not, and nor is one that refuses or is not there: the agent says why, once,
+# and reports all the same, without disk use.
+# shellcheck source=src/integration/lib/checks.bash
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/checks.bash"
+
+SERVICE_ACCOUNT="true"
+with_disk_use() { pods 'select(.resources.disk.use != null) | .name' | wc -l | tr -d ' '; }
+said_of_disk() { agent_log | grep 'disk use' | cut -d' ' -f2-; }
+
+echo "== a certificate that names the node's address, and not its name"
+KUBELET="serve"
+CERTIFICATE="by-address"
+all_up
+rounds 3
+check "the node is read, asked for by its address" "$(sed 's/.*host=\[\([^]]*\)\].*-> \([0-9]*\) .*/\1 \2/' "${OUT}/kubelet.log" | sort -u)" "127.0.0.1:10250 200"
+check "every pod has what it holds on disk" "$(with_disk_use)" "8"
+check "the agent has nothing to say about disk use" "$(said_of_disk | wc -l | tr -d ' ')" "0"
+
+echo "== a certificate the cluster's authority did not sign"
+CERTIFICATE="other-authority"
+all_up
+rounds 3
+check "nothing is asked of the node: the agent's token is not sent to it" "$(wc -l < "${OUT}/kubelet.log" | tr -d ' ')" "0"
+check "no pod has disk use" "$(with_disk_use)" "0"
+check "the reports go all the same" "$([[ "$(reported)" -ge 3 ]] && echo go)" "go"
+check "the agent says so once, not every round" "$(said_of_disk | wc -l | tr -d ' ')" "1"
+check "naming the node" "$(said_of_disk | sed 's/:.*//')" "no disk use from 1 node (node-0)"
+figure "an unknown authority: $(said_of_disk | cut -c1-200)"
+valid_report
+
+echo "== a kubelet that refuses"
+KUBELET="refuse"
+CERTIFICATE="by-name"
+NODES=2
+all_up
+rounds 3
+check "both nodes are asked, and refuse" "$(sed 's/.*host=\[\([^]]*\)\].*-> \([0-9]*\) .*/\1 \2/' "${OUT}/kubelet.log" | sort -u | tr '\n' ' ')" "node-0:10250 403 node-1:10250 403 "
+check "no pod has disk use" "$(with_disk_use)" "0"
+check "the reports go all the same" "$([[ "$(reported)" -ge 3 ]] && echo go)" "go"
+check "the agent says once what would put it right, for both nodes together" "$(said_of_disk)" "no disk use from 2 nodes (node-0, node-1): the node would not let the agent read its stats (403): has ClusterRole ${NAMESPACE}.dashboard-kaptain-agent and its binding been applied?"
+
+echo "== no kubelet there at all"
+KUBELET="none"
+NODES=1
+all_up
+rounds 3
+check "no pod has disk use" "$(with_disk_use)" "0"
+check "the reports go all the same" "$([[ "$(reported)" -ge 3 ]] && echo go)" "go"
+check "the agent says so once" "$(said_of_disk | wc -l | tr -d ' ')" "1"
+figure "nothing listening: $(said_of_disk | cut -c1-200)"
+
+finish

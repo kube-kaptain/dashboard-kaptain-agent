@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2025-2026 Kaptain contributors (Fred Cooke)
+#
+# What the agent asks the cluster for, and no more: its own namespace alone,
+# each kind once a round, and of the ReplicaSets, which are most of what a
+# namespace holds, only their names and owners, and whole only the few that
+# nothing owns.
+# shellcheck source=src/integration/lib/checks.bash
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/checks.bash"
+
+DEPLOYMENTS=5
+REVISIONS=6
+all_up
+rounds 3
+# Stopped, so that what it asked is not still being added to.
+"${CONTAINER_RUNTIME}" stop -t 2 "${AGENT}" > /dev/null 2>&1
+within="/namespaces/${NAMESPACE}"
+
+echo "== what it asks for"
+check "everything it asks the cluster for is in its own namespace" "$(grep '^GET' "${OUT}/requests.log" | grep -vc "${within}/")" "0"
+check "it asks for no secrets" "$(grep -c '/secrets' "${OUT}/requests.log")" "0"
+check "and for nothing but these" "$(asked | tr '\n' ' ')" "GET /api/v1${within}/configmaps/kaptain-environment-content-data GET /api/v1${within}/configmaps/kaptain-environment-content-data-1-x2y5z GET /api/v1${within}/configmaps/${NAMESPACE}-deploy-state GET /api/v1${within}/persistentvolumeclaims? GET /api/v1${within}/pods? GET /api/v1${within}/services? GET /apis/apps/v1${within}/daemonsets? GET /apis/apps/v1${within}/deployments? GET /apis/apps/v1${within}/replicasets? GET /apis/apps/v1${within}/replicasets?&fieldSelector=metadata.name%3Dby-hand GET /apis/apps/v1${within}/statefulsets? GET /apis/batch/v1${within}/cronjobs? GET /apis/batch/v1${within}/jobs? GET /apis/metrics.k8s.io/v1beta1${within}/pods? GET /apis/networking.k8s.io/v1${within}/networkpolicies? POST /api/v1/ingest/environments/${NAMESPACE}/reports "
+check "it changes nothing in the cluster: the one thing it sends is its report" "$(grep -v '^GET' "${OUT}/requests.log" | grep -vc '^POST /api/v1/ingest/')" "0"
+
+echo "== the ReplicaSets"
+all="$(grep -c "replicasets? " "${OUT}/requests.log")"
+check "all of them are asked for as their names and owners alone" "$(grep "replicasets? " "${OUT}/requests.log" | grep -c 'accept=\[application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1\]')" "${all}"
+check "whole, only the one that nothing owns, by its name" "$(grep 'replicasets?' "${OUT}/requests.log" | grep -v 'PartialObjectMetadataList' | sed 's/ accept=.*//' | sort -u)" "GET /apis/apps/v1${within}/replicasets?&fieldSelector=metadata.name%3Dby-hand"
+listed="$(grep "replicasets? " "${OUT}/requests.log" | head -1 | sed 's/.* -> 200 \([0-9]*\) bytes/\1/')"
+whole="$(grep 'fieldSelector=metadata.name%3Dby-hand' "${OUT}/requests.log" | head -1 | sed 's/.* -> 200 \([0-9]*\) bytes/\1/')"
+figure "$(((DEPLOYMENTS + 1) * REVISIONS + 1)) ReplicaSets listed in ${listed} bytes, and the one read whole is ${whole} bytes"
+
+echo "== round by round"
+check "the content data's index is read every round" "$([[ "$(grep -c 'configmaps/kaptain-environment-content-data accept' "${OUT}/requests.log")" -ge 3 ]] && echo every)" "every"
+check "and its part once, while the index names the same one" "$(grep -c 'configmaps/kaptain-environment-content-data-1-x2y5z' "${OUT}/requests.log")" "1"
+check "asked to stop, it says so and ends well" "$(agent_log | tail -1 | cut -d' ' -f2-) $("${CONTAINER_RUNTIME}" inspect -f '{{.State.ExitCode}}' "${AGENT}")" "asked to stop 0"
+
+finish

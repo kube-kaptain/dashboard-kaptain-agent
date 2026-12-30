@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2025-2026 Kaptain contributors (Fred Cooke)
+#
+# Run the agent as it is shipped, in its image, against a stand-in for the
+# cluster, its kubelets and the dashboard's api, and hold what it asks for,
+# reports and says to what is expected. See README.md.
+#
+#   run [check ...]   run the checks: all, or the ones named, with or without
+#                     the number in front
+#   run measure       the agent against a namespace of a size, and the memory
+#                     it reached
+#   run unit          the unit tests alone, with no network, in the image a
+#                     build compiles in
+#   run down          remove anything a check left behind
+#
+# Runs on the host (macOS bash 3.2 up): no bash 4 features. It needs podman or
+# docker, and for the checks curl, jq, openssl and check-jsonschema.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="$(cd "${here}/../.." && pwd)"
+# shellcheck source=src/integration/config.bash
+source "${here}/config.bash"
+
+out="${repo}/kaptain-out/integration"
+
+usage() {
+  sed -n '5,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  exit 1
+}
+
+runtime() {
+  if [[ -z "${CONTAINER_RUNTIME:-}" ]]; then
+    if command -v podman > /dev/null 2>&1; then
+      CONTAINER_RUNTIME="podman"
+    elif command -v docker > /dev/null 2>&1; then
+      CONTAINER_RUNTIME="docker"
+    else
+      echo "ERROR: neither 'podman' nor 'docker' found on PATH (or set CONTAINER_RUNTIME)" >&2
+      exit 1
+    fi
+  fi
+  export CONTAINER_RUNTIME
+}
+
+needs() {
+  local tool missing=""
+  for tool in "$@"; do
+    if ! command -v "${tool}" > /dev/null 2>&1; then
+      missing="${missing} ${tool}"
+    fi
+  done
+  if [[ -n "${missing}" ]]; then
+    echo "ERROR: needed on PATH and not found:${missing}" >&2
+    exit 1
+  fi
+}
+
+# The checks to run: all of them, or those named, with or without the number
+# in front.
+chosen() {
+  local check name wanted
+  for check in "${here}"/checks/*; do
+    name="$(basename "${check}")"
+    if [[ $# -eq 0 ]]; then
+      echo "${check}"
+      continue
+    fi
+    for wanted in "$@"; do
+      if [[ "${name}" == "${wanted}" || "${name#*-}" == "${wanted}" ]]; then
+        echo "${check}"
+      fi
+    done
+  done
+}
+
+run_checks() {
+  local checks check name started took held failed=0 ran=0
+  checks="$(chosen "$@")"
+  if [[ -z "${checks}" ]]; then
+    echo "No check of that name. There are:" >&2
+    for check in "${here}"/checks/*; do echo "  $(basename "${check}")" >&2; done
+    exit 1
+  fi
+  mkdir -p "${out}"
+  while IFS= read -r check; do
+    name="$(basename "${check}")"
+    started=$(date +%s)
+    if INTEGRATION_OUT="${out}" bash "${check}" > "${out}/${name}.log" 2>&1; then
+      took=$(($(date +%s) - started))
+      held="$(grep -c '^  ok: ' "${out}/${name}.log" || true)"
+      echo "PASS  ${name} (${took}s, ${held} held)"
+      grep '^      ' "${out}/${name}.log" || true
+    else
+      took=$(($(date +%s) - started))
+      failed=$((failed + 1))
+      echo "FAIL  ${name} (${took}s)"
+      grep -v '^  ok: ' "${out}/${name}.log" | tail -40 | sed 's/^/      /' || true
+    fi
+    ran=$((ran + 1))
+  done <<< "${checks}"
+  echo
+  echo "${ran} check(s), ${failed} failed. What each said is in ${out}"
+  if [[ ${failed} -gt 0 ]]; then
+    return 1
+  fi
+}
+
+# The unit tests, as a build runs them: offline.
+unit() {
+  local image
+  image="$(sed -n 's/^ *builderImage: *//p' "${repo}/KaptainPM.yaml" | head -1)"
+  if [[ -z "${image}" ]]; then
+    echo "ERROR: KaptainPM.yaml names no builderImage" >&2
+    exit 1
+  fi
+  mkdir -p "${out}"
+  echo "In ${image}"
+  if "${CONTAINER_RUNTIME}" run --rm --network none -v "${repo}/src/rust:/work:ro" "${image}" \
+    cargo test --locked -- --nocapture > "${out}/unit.log" 2>&1; then
+    grep '^test result' "${out}/unit.log" || true
+  else
+    grep -n '^test result\|^error\|FAILED\|panicked' "${out}/unit.log" | head -20 || true
+    echo "The unit tests did not pass. Everything they said is in ${out}/unit.log"
+    return 1
+  fi
+}
+
+mode="${1:-}"
+case "${mode}" in
+  -h | --help | help)
+    usage
+    ;;
+  measure)
+    runtime
+    needs jq openssl
+    INTEGRATION_OUT="${out}" bash "${here}/lib/measure"
+    ;;
+  unit)
+    runtime
+    unit
+    ;;
+  down)
+    runtime
+    "${CONTAINER_RUNTIME}" rm -f dashboard-kaptain-agent-integration-agent dashboard-kaptain-agent-integration-stand-in > /dev/null 2>&1 || true
+    echo "Nothing of the integration checks is up"
+    ;;
+  *)
+    runtime
+    needs curl jq openssl check-jsonschema
+    run_checks "$@"
+    ;;
+esac
