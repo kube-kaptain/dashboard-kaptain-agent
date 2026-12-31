@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2025-2026 Kaptain contributors (Fred Cooke)
+#
+# Disk use, which only a pod's node knows: the agent asks the kubelet of each
+# node its pods are on, by the node's name, as its service account, and keeps
+# what the node says of its own namespace's pods and of no other's.
+# shellcheck source=src/integration/lib/checks.bash
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/checks.bash"
+
+KUBELET="serve"
+SERVICE_ACCOUNT="true"
+nodes_asked() { sed 's/.*host=\[\([^]]*\)\].*/\1/' "${OUT}/kubelet.log" | sort -u | tr '\n' ' '; }
+
+echo "== three nodes"
+NODES=3
+OTHERS=5
+all_up
+rounds 2
+check "each node is asked for its stats, by its name" "$(nodes_asked)" "node-0:10250 node-1:10250 node-2:10250 "
+check "as the agent's service account, and answered" "$(sed 's/.*\(token=[a-z]* -> [0-9]*\).*/\1/' "${OUT}/kubelet.log" | sort -u)" "token=right -> 200"
+check "nothing else is asked of a node" "$(grep -vc '^GET /stats/summary ' "${OUT}/kubelet.log")" "0"
+check "every pod has what it holds on disk" "$(pods 'select(.resources.disk.use != null) | .name' | wc -l | tr -d ' ')" "8"
+check "and the pods with a volume claim, what is used of the volume" "$(pods 'select(.resources.disk.volumeUse != null) | .name' | tr '\n' ' ')" "shop-web-0000000002-p0 app-0-0000000002-p0 app-1-0000000002-p0 app-2-0000000002-p0 "
+check "each its own: a pod with a volume" "$(pods 'select(.name=="app-1-0000000002-p0") | .resources.disk | [.use, .volumeUse] | map(tostring) | join(" ")')" "1002000 4000000002"
+check "and a pod without" "$(pods 'select(.name=="app-1-0000000002-p1") | .resources.disk | [.use, (.volumeUse // "none")] | map(tostring) | join(" ")')" "1002001 none"
+check "the pods of another namespace, which the node's stats hold too, are not reported" "$(grep -c 'other-' "${REPORT}")" "0"
+check "the agent has nothing to say about disk use" "$(agent_log | grep -c 'disk use')" "0"
+valid_report
+figure "each node's stats: $(head -1 "${OUT}/kubelet.log" | sed 's/.* -> 200 \([0-9]*\) bytes/\1/') bytes, for $((8 + OTHERS)) pods"
+
+echo "== more nodes than are asked at once"
+NODES=12
+DEPLOYMENTS=7
+OTHERS=0
+all_up
+rounds 2
+check "all twelve are asked" "$(nodes_asked | wc -w | tr -d ' ')" "12"
+check "and every pod has what it holds on disk" "$(pods 'select(.resources.disk.use != null) | .name' | wc -l | tr -d ' ')" "16"
+check "the agent has nothing to say about disk use" "$(agent_log | grep -c 'disk use')" "0"
+
+finish

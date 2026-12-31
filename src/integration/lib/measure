@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2025-2026 Kaptain contributors (Fred Cooke)
+#
+# Run the agent against a namespace of a size, with every node answering for
+# its disk use, and say the memory it reached and what it read and sent to
+# reach it. Run by run, as "run measure". The size is in config.bash.
+# shellcheck source=src/integration/lib/checks.bash
+source "$(dirname "${BASH_SOURCE[0]}")/checks.bash"
+
+DEPLOYMENTS="${MEASURE_DEPLOYMENTS}"
+REVISIONS="${MEASURE_REVISIONS}"
+NODES="${MEASURE_NODES}"
+OTHERS="${MEASURE_OTHERS}"
+KUBELET="serve"
+SERVICE_ACCOUNT="true"
+
+cluster_up
+if [[ -n "${MEASURE_LIMIT}" ]]; then
+  agent_up --memory "${MEASURE_LIMIT}"
+else
+  agent_up
+fi
+rounds 5
+
+bytes_of() {
+  grep "$1" "${OUT}/requests.log" | tail -1 | sed 's/.* -> [0-9]* \([0-9]*\) bytes/\1/'
+}
+
+state="$("${CONTAINER_RUNTIME}" inspect -f '{{.State.Status}}{{if .State.OOMKilled}}, killed for memory{{end}}' "${AGENT}" 2> /dev/null)"
+echo "$((DEPLOYMENTS + 1)) Deployments of two pods and ${REVISIONS} ReplicaSets each, on ${NODES} node(s) whose stats each hold ${OTHERS} other pods as well"
+echo "The agent: $(agent_image)${MEASURE_LIMIT:+, held to ${MEASURE_LIMIT}}"
+echo
+echo "After $(reported) reports the agent is ${state:-gone}"
+echo "  memory:  $(of_itself VmRSS) kB held, $(of_itself VmHWM) kB at the most"
+echo "  threads: $(of_itself Threads)"
+echo "What it read each round, in bytes:"
+echo "  the Deployments, whole:              $(bytes_of 'deployments? ')"
+echo "  the ReplicaSets, names and owners:   $(bytes_of 'replicasets? ')"
+echo "  the pods, whole:                     $(bytes_of "/api/v1/namespaces/${NAMESPACE}/pods? ")"
+echo "  the pods' use:                       $(bytes_of 'metrics.k8s.io')"
+echo "  each node's stats:                   $(tail -1 "${OUT}/kubelet.log" | sed 's/.* -> [0-9]* \([0-9]*\) bytes/\1/')"
+echo "What it sent: a report of $(wc -c < "${REPORT}" | tr -d ' ') bytes, with $(pods '.name' | wc -l | tr -d ' ') pods, $(pods 'select(.resources.disk.use != null) | .name' | wc -l | tr -d ' ') of them with disk use"
+said="$(agent_log | grep -v 'reported:' | sed -n '3,$p')"
+if [[ -n "${said}" ]]; then
+  echo "What it said beyond its start and its reports:"
+  echo "${said}" | cut -c1-240 | sed 's/^/  /'
+fi
